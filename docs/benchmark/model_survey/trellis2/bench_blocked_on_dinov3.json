@@ -1,7 +1,0 @@
-{
- "model": "TRELLIS.2-4B",
- "gpu": "NVIDIA GeForce RTX 4090",
- "torch": "2.6.0+cu124",
- "runs": [],
- "load_error": "OSError('You are trying to access a gated repo.\\nMake sure to have access to it at https://huggingface.co/facebook/dinov3-vitl16-pretrain-lvd1689m.\\n401 Client Error. (Request ID: Root=1-6b28ab59-370464950c850ad21c049825;84ab8896-9084-4b20-ba75-1420c648daea)\\n\\nCannot access gated repo for url https://huggingface.co/facebook/dinov3-vitl16-pretrain-lvd1689m/resolve/ea8dc2863c51be0a264bab82070e3e8836b02d51/config.json.\\nAccess to model facebook/dinov3-vitl16-pretrain-lvd1689m is restricted. You must have access to it and be authenticated to access it. Please log in.')"
-}

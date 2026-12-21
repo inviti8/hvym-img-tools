@@ -38,4 +38,6 @@ uv venv --seed --python 3.10 /workspace/venv-t2
   python -c "import torch, cumesh, flex_gemm, o_voxel, flash_attn; print('T2 ok', torch.__version__)" )
 # TRELLIS.2 then needs HF_TOKEN for an account that has accepted the DINOv3 licence:
 #   https://huggingface.co/facebook/dinov3-vitl16-pretrain-lvd1689m
+# Its pipeline.json also names briaai/RMBG-2.0 (gated, CC BY-NC); the bench scripts
+# substitute ZhengPeng7/BiRefNet (MIT) instead of requesting access to it.
 echo SETUP_DONE

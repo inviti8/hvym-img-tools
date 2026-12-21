@@ -9,8 +9,9 @@ at 0 / 40 / 90 / 180 degrees.
 | `inputs/` | the drawings fed to every model: `chair.jpg`, `rock.jpg`, `character.png` |
 | `triposg/` | **TripoSG** (VAST-AI, MIT), image to shape, 50 steps. `chair.png`, `rock.png`, `character.png`, `all_subjects.png`, `meshes/`, `bench.json` |
 | `triposg_scribble/` | **TripoSG-scribble**, sketch + text prompt, 16 steps. Same files; `meshes/chair_conf0.3.glb` is the lower scribble-confidence run |
-| `trellis2/` | **TRELLIS.2-4B** — installed and imported, **not measured**: loading needs Meta's gated DINOv3 weights. `bench_blocked_on_dinov3.json` is the failure record |
-| `scripts/` | `setup_pod.sh` (the whole env, every fix included), the three bench scripts, `render.py` / `compare.py` (the sheets above) |
+| `trellis2/` | **TRELLIS.2-4B** (Microsoft, MIT), image to **textured** mesh. `*_textured.png` sheets, `meshes/*_textured.glb` (30k faces, 1024 px texture), `bench_resident.json` (models kept on the GPU), `bench_low_vram.json` (its default mode) |
+| `alice1/` | one fully rendered colour drawing (`inputs/alice1.png`) through everything: TRELLIS.2 textured at 512 and 1024, TripoSG, and today's live TRELLIS v1 endpoint (`mesh` and `reangle`) |
+| `scripts/` | `setup_pod.sh` (the whole env, every fix included), the bench scripts, `render.py` / `compare.py` (the grey sheets), `render_textured.py` (the colour ones) |
 
 ## Numbers
 
@@ -36,9 +37,46 @@ re-measured on this pod.
   chair's back panel became three thin slats that fragment under decimation.
 - **TripoSG-scribble**: clean but generic. It follows the prompt and treats the drawing
   as a hint — the character comes back as a mannequin. Not usable for `reangle`.
-- **TRELLIS.2**: open. Needs a Hugging Face token for an account that has accepted the
-  DINOv3 licence; its `o_voxel` package also imports the research-only `nvdiffrast`
-  at module load, which a shipped image would have to patch out.
+- **TRELLIS.2**: see below. The best shapes here, and the only one with texture.
+
+## TRELLIS.2 (measured second, once DINOv3 access was granted)
+
+| | 512 | 1024 cascade |
+|---|---|---|
+| Generate, models resident on the GPU | 6.8–10.4 s | 10.3 s (character, alice1) |
+| Textured export to 30k faces, 1024 px | 5.3–11.0 s | 8.2–9.2 s |
+| Peak VRAM, resident | 16.4–19.0 GB | 17.5–18.4 GB; **chair and rock ran out of memory on 24 GB** |
+| Generate, default `low_vram` mode | 12.8–18.6 s warm | 25–128 s |
+| Peak VRAM, `low_vram` | 2.6–3.9 GB | 2.7–11.8 GB |
+| Raw mesh | 0.9–6.1 M faces | 3.3–21.6 M faces |
+| Exported file | 1.4–1.6 MB | 1.5–1.6 MB |
+
+First load with download: 186 s (16 GB of weights). Largest connected piece, raw:
+chair 99.99%, rock 99.99%, character 100%, alice1 90.8% at 512 and 97.8% at 1024.
+
+- **A fully rendered drawing comes back as a textured character** — `alice1/`. Stick,
+  bundle, feather, flower and boots are all there, and the back is invented plausibly.
+  The model turns the figure to face forward; it does not keep the drawing's pose angle.
+- **Line art gets a poor texture.** The chair comes back solid black (it paints the ink),
+  the rock and the pencil character mottled grey. Shape is still good. Texture is for
+  coloured input.
+- **Our 20k decimation does not work on its raw meshes.** `simplify_quadric_decimation`
+  stalled at 140k–990k faces and took 22–121 s. Its own exporter (`o_voxel.postprocess.to_glb`)
+  reaches 30k in seconds, so use that.
+- On `alice1`, today's live TRELLIS v1 lost the stick and bundle entirely; TripoSG kept
+  them (untextured).
+
+### What shipping it would take
+
+- **Two gated models, not one.** DINOv3 (Meta's own licence, click-through) *and*
+  `briaai/RMBG-2.0` for background removal, which is CC BY-NC. This run replaced RMBG-2.0
+  with `ZhengPeng7/BiRefNet` (MIT), which the code already supports; our isnet matte
+  would also do.
+- `o_voxel` imports `nvdiffrast` (NVIDIA research-only licence) at module load, and the
+  textured export uses it. That needs a licence decision or a replacement rasteriser
+  before the textured path can ship.
+- Two fixes for `transformers` 5.x are in `scripts/bench_trellis2.py`.
+- Not measured: reangle silhouette IoU, and a same-pod TRELLIS v1 timing baseline.
 
 RMBG-1.4 (TripoSG's default matting model) carries its own non-commercial licence;
 a shipped tool would use our isnet matte instead.
