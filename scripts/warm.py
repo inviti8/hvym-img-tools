@@ -14,9 +14,13 @@ It costs real money while on (~$1.10/hour, roughly 2,000 images' worth of
 compute per idle hour), so `status` reports elapsed time and estimated spend,
 and `on` tells you what you just started paying for.
 
-Implemented by setting the endpoint's workersMin to 1 rather than by pinging it:
-a switch should not need a process babysitting it, and RunPod's own config is
+Implemented by setting the endpoint's minimum workers to 1 rather than by pinging
+it: a switch should not need a process babysitting it, and RunPod's own config is
 the one piece of state guaranteed to survive this script exiting.
+
+Speaks RunPod's REST **v2** (`api.runpod.io/v2`, where the setting is
+`workers.min`). v1 (`rest.runpod.io`, `workersMin`) was retired and no longer
+resolves.
 """
 from __future__ import annotations
 
@@ -29,7 +33,7 @@ import urllib.error
 import urllib.request
 from pathlib import Path
 
-REST = "https://rest.runpod.io/v1"
+REST = "https://api.runpod.io/v2"
 QUEUE = "https://api.runpod.ai/v2"
 
 #: 24GB flex tier, approximate. Verify against `/billing/endpoints` once a day of
@@ -99,20 +103,30 @@ def main() -> int:
     if not args.endpoint_id:
         raise SystemExit("RUNPOD_ENDPOINT_ID is not set (put it in .env, or pass --endpoint-id)")
 
-    ep_url = f"{REST}/endpoints/{args.endpoint_id}"
+    ep_url = f"{REST}/serverless/{args.endpoint_id}"
     health_url = f"{QUEUE}/{args.endpoint_id}/health"
 
     def health() -> dict:
         return (call(health_url, key) or {}).get("workers", {}) or {}
 
+    def workers() -> dict:
+        return (call(ep_url, key) or {}).get("workers") or {}
+
     def is_on() -> bool:
-        return int((call(ep_url, key) or {}).get("workersMin") or 0) > 0
+        return int(workers().get("min") or 0) > 0
 
     if args.action == "on":
         if is_on():
             print("already on -- `status` for elapsed and spend")
             return 0
-        call(f"{ep_url}", key, "PATCH", {"workersMin": 1})
+        # A paused endpoint (max 0) refuses every job and cannot hold a worker,
+        # so a minimum of 1 above a maximum of 0 would be a switch that reads ON
+        # and warms nothing. Lift the cap with it.
+        patch = {"min": 1}
+        if int(workers().get("max") or 0) < 1:
+            patch["max"] = 1
+            print("  endpoint was PAUSED (max workers 0) -- raising max to 1 as well")
+        call(f"{ep_url}", key, "PATCH", {"workers": patch})
         STATE.write_text(json.dumps({"since": time.time(), "endpoint": args.endpoint_id}))
         print(f"warm ON  ({args.endpoint_id})")
         print(f"  billing now, ~${USD_PER_SECOND * 3600:.2f}/hour until you run `warm.py off`")
@@ -121,7 +135,7 @@ def main() -> int:
 
     if args.action == "off":
         state = read_state()
-        call(f"{ep_url}", key, "PATCH", {"workersMin": 0})
+        call(f"{ep_url}", key, "PATCH", {"workers": {"min": 0}})
         STATE.unlink(missing_ok=True)
         print(f"warm OFF ({args.endpoint_id})")
         if state.get("since"):
@@ -131,10 +145,13 @@ def main() -> int:
         return 0
 
     if args.action == "status":
-        on = is_on()
+        cfg = workers()
+        on = int(cfg.get("min") or 0) > 0
         w = health()
         ready = int(w.get("ready", 0))
         print(f"switch:  {'ON' if on else 'off'}")
+        if int(cfg.get("max") or 0) < 1:
+            print("PAUSED:  max workers is 0 -- RunPod refuses every job until it is raised")
         print(f"workers: ready={ready} initializing={w.get('initializing', 0)} "
               f"idle={w.get('idle', 0)} running={w.get('running', 0)}")
         if ready:

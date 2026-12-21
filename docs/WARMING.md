@@ -213,6 +213,6 @@ once a day of real usage has posted:
 uv run python -c "import json,urllib.request,os; \
 os.environ.update(l.split('=',1) for l in open('.env') if '=' in l and not l.startswith('#')); \
 print(json.dumps(json.load(urllib.request.urlopen(urllib.request.Request( \
-  'https://rest.runpod.io/v1/billing/endpoints', \
+  'https://api.runpod.io/v2/billing/endpoints', \
   headers={'Authorization':'Bearer '+os.environ['RUNPOD_API_KEY'].strip()}))),indent=1))"
 ```

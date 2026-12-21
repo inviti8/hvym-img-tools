@@ -234,6 +234,18 @@ is one nobody can satisfy, and it would read to the artist as a client bug.
 `/healthz` reports both as booleans (`signed_identity`, `payment`) so you can see
 which half is live without reading the env file. Full knob list: X402_BILLING.md §5.
 
+### RunPod's management API is v2
+
+`scripts/deploy_runpod.py` and `scripts/warm.py` speak REST **v2**
+(`api.runpod.io/v2`). v1 (`rest.runpod.io`) was retired and no longer resolves.
+The job API the proxy calls (`api.runpod.ai/v2/{id}/run|runsync|status|health`)
+is a different host and did not change.
+
+**`workers.max = 0` pauses an endpoint.** RunPod then refuses every job with
+`409 ENDPOINT_PAUSED` while the proxy stays healthy and keeps quoting a price —
+all three endpoints were found in that state on 2026-12-20. `warm.py status`
+now says so.
+
 ### Updating
 
 ```sh
