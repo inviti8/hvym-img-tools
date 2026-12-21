@@ -253,3 +253,29 @@ Built from the sweep above and run through the real pipeline on an RTX 4090
   it the UV unwrap of 198k faces. High with a 2048 px texture took 38 s.
 - Texture samples now scale with the atlas: coverage at 2048 px went from 0.29
   to 0.53.
+
+### On RunPod Serverless (`0.5.0-rc3`)
+
+alice1 on the throwaway endpoint. Raw:
+[`backbone/serverless_detail_runs.json`](backbone/serverless_detail_runs.json).
+What it returned: [`backbone/detail_levels_serverless.png`](backbone/detail_levels_serverless.png),
+[`backbone/detail_levels_serverless_head.png`](backbone/detail_levels_serverless_head.png).
+
+| job | execution | file |
+|---|---|---|
+| standard (first job on a cold worker) | 7.6 s | 0.35 MB |
+| standard | 5.5 s | 0.35 MB |
+| high, first ever | 50.7 s | 1.8 MB |
+| high | 11.3 s | 1.7 MB |
+| ultra, first ever | 46.0 s | 3.5 MB |
+| ultra | 29.0 s | 3.7 MB |
+| standard, straight after ultra | 5.5 s | 0.35 MB |
+| high + `texture=color` at 2048 px | 38.5 s | 7.3 MB |
+| reangle | 6.7 s | 1.4 MB |
+
+- The cold worker's first standard job took 7.6 s, not the 56 s rc2's did. The
+  kernel-tuning cache on the network volume
+  (`FLEX_GEMM_AUTOTUNE_CACHE_PATH`) is the only thing that changed between
+  them, so it is being reused. High and ultra paid their tuning once here, on
+  first use; that too should now be on the volume, which was not re-checked.
+- The cold start itself was 598 s: a new image tag means a full pull.
