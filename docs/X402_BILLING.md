@@ -1,12 +1,16 @@
 # X402_BILLING.md — what the proxy must build to charge for warm time
 
-**Status:** **built, shipped off.** Phases 2 and 3 are implemented in this repo —
-`core/identity.py` (§2), `billing.py` (§3–§4), the routes in `proxy.py`, and
-`tests/test_billing.py` (§7). Both enforcement flags default to `false`, so the
-proxy today verifies whatever signatures arrive, logs what it *would* have
-refused, and serves every request exactly as before. What remains is the
-**cutover** row of §6 — and Phase 0, which gates it. The client half (Phase 1) is
-already shipped in Inkternity.
+**Status:** **live and enforcing.** The production proxy (`img.hvym.link`, 0.5.0,
+checked 2026-12-20) runs with `HVYM_REQUIRE_SIGNED_IDENTITY` and
+`HVYM_REQUIRE_PAYMENT` both on: 0.75 USDC per 900 s window on the Stellar public
+network. Since 0.5.0 the shared `X-API-Key` is no longer checked while signed
+identity is enforced, so the wallet signature and the paid window are the whole
+gate. Phases 2 and 3 live in `core/identity.py` (§2), `billing.py` (§3–§4), the
+routes in `proxy.py`, and `tests/test_billing.py` (§7). Both flags still *default*
+to `false` in the code, so a fresh install observes before it enforces. The rest
+of this document is the design as written before the cutover; where it says the
+key stays, read the notes marked **0.5.0**. The client half (Phase 1) is shipped
+in Inkternity.
 **Read first:** [WARMING.md](WARMING.md) (the lease this bills), [AUTH.md](AUTH.md)
 (the shared key this supersedes as the billing primitive — see its §Upgrade path,
 steps 2 and 4: this doc *is* steps 2 and 4).
@@ -55,6 +59,9 @@ Today (`proxy.py`) every `/warm` and `/tools/*` call is gated by one shared `X-A
 
 - **`X-API-Key` stays** as a coarse bot-gate / kill-switch, *not* as the billing identity.
   Do not remove it (the client still sends it; retire later).
+  **0.5.0: retired.** With signed identity enforced the proxy skips the key check
+  entirely; a key alone gets `401`, and a client that still sends one is not asked
+  about it. With signed identity off the key gates exactly as before.
 - **Identity is a verified wallet pubkey**, from a per-request ed25519 signature.
 - **`Lease.label` becomes the verified pubkey**, set by the proxy from the signature —
   never trusted from the client body.
@@ -265,7 +272,7 @@ Mirrors `AI_BILLING_INTEGRATION.md` §7 (proxy-side rows):
 | **0 — validate rate** | Reconcile `USD_PER_SECOND` ($1.12/hr) against `/billing/endpoints` after a real day (WARMING.md §Open). | pricing confirmed before the meter turns on |
 | **2 — identity + window** ✅ | §2 signature verify (log-only first) + §3 `paid_through`/`consumed_tx` store, `Lease.label` = verified pubkey. | verified identity threaded through `/warm` + `/tools/*`; flags default off |
 | **3 — x402 endpoint** ✅ | §4: `402` challenge on unpaid acquire/renew/tool; `POST /warm/pay` Horizon verify + settle-on-grant; `GET /warm/price`. | mocked coverage green **and** `scripts/x402_testnet_rehearsal.py` green against real testnet Horizon (25/25) |
-| **cutover** | Flip `HVYM_REQUIRE_SIGNED_IDENTITY` then `HVYM_REQUIRE_PAYMENT`. Keep `X-API-Key` as coarse gate. | production is pay-to-play |
+| **cutover** ✅ | Flip `HVYM_REQUIRE_SIGNED_IDENTITY` then `HVYM_REQUIRE_PAYMENT`. ~~Keep `X-API-Key` as coarse gate.~~ Key retired in 0.5.0. | production is pay-to-play — both flags on at `img.hvym.link` |
 
 ### What is actually built, and where
 

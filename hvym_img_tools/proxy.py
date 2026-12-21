@@ -18,7 +18,8 @@ The proxy does no GPU work, so it can run on the cheapest always-on box availabl
 identity stops being the shared `X-API-Key` and becomes a per-request ed25519
 signature from the artist's own wallet (`core.identity`), and a live paid window
 becomes a precondition for spending GPU time (`billing`). Both are behind flags
-so this ships, and is observed, before it enforces.
+so this ships, and is observed, before it enforces. Once signed identity is
+enforced the shared key is not checked at all.
 
     HVYM_API_KEY=...            # the scoped key Inkternity holds
     RUNPOD_API_KEY=...          # NEVER leaves this process

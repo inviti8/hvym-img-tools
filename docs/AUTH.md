@@ -113,7 +113,9 @@ boundary. Until then, be honest in any threat modelling that it is the former.
 **Steps 2 and 4 are now built** — see [X402_BILLING.md](X402_BILLING.md). Identity
 is a per-request ed25519 signature from the artist's own wallet, and requests are
 bound to method/path/tool/time/nonce, so replay is closed. Both are behind flags
-and default off, which means **the paragraph above still describes production
-today**: until `HVYM_REQUIRE_SIGNED_IDENTITY` is flipped, `X-API-Key` remains the
-only thing in the way, with all the limits described here. Step 3 (this proxy) is
-already deployed.
+that default off, but **production has them on**: the proxy at `img.hvym.link`
+enforces signed identity and payment, and from 0.5.0 does not check `X-API-Key`
+at all in that mode. This page therefore describes a bare `core.server`, and a
+proxy run with `HVYM_REQUIRE_SIGNED_IDENTITY` off. Keep `HVYM_API_KEY` set on the
+proxy anyway: if that flag is ever turned off, the key is what stops the proxy
+being open. Step 3 (this proxy) is already deployed.
