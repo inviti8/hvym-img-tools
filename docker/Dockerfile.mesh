@@ -101,7 +101,11 @@ ENV PYTHONUNBUFFERED=1 \
 
 RUN apt-get update && apt-get install -y --no-install-recommends \
         git curl ca-certificates libgl1 libglib2.0-0 libgomp1 libjpeg62-turbo \
+        gcc libc6-dev \
     && rm -rf /var/lib/apt/lists/*
+# ^ gcc is a RUN-time dependency, not a build leftover: Triton compiles a small
+#   launcher for each FlexGEMM kernel on first use. Without it the first job on
+#   a worker fails with "Failed to find C compiler" (seen on 0.5.0-rc1).
 
 RUN pip install --upgrade pip && pip install --ignore-installed blinker
 
