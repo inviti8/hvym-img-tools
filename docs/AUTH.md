@@ -4,6 +4,12 @@ The server runs inference on a GPU that **bills per second**. An open endpoint i
 just a data-exposure question, it is a *spend* question: anyone who finds the URL can run
 up the bill. This is the minimum viable gate for the Inkternity demo.
 
+> **Retired when signed identity is enforced.** With `HVYM_REQUIRE_SIGNED_IDENTITY` on, the
+> proxy no longer checks the shared key: every `/tools/*` and `/warm` request must carry a valid
+> wallet signature instead (docs/X402_BILLING.md), and `GET /healthz` reports `"auth": false`.
+> A client that still sends `X-API-Key` is not asked about it. The rest of this page describes
+> the key as it applies while signed identity is off.
+
 ## What this is, and what it is not
 
 A **shared API key**, checked in constant time, on every `/tools/*` route.
