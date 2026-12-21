@@ -66,11 +66,15 @@ RUN git clone --depth 1 --recursive --shallow-submodules --branch ${TRELLIS2_REF
 RUN sed -i '/^ *postprocess, *\r\?$/d' /src/TRELLIS.2/o-voxel/o_voxel/__init__.py \
     && ! grep -n "postprocess" /src/TRELLIS.2/o-voxel/o_voxel/__init__.py
 
+# flash-attn first: it is quick (its setup fetches a prebuilt wheel when one
+# matches) and its setup.py imports psutil and packaging, so a mistake here
+# fails in seconds rather than after 24 minutes of compiling the other three.
 RUN mkdir /wheels \
-    && pip wheel --no-deps --no-build-isolation -w /wheels /src/CuMesh \
+    && pip install psutil packaging \
+    && pip wheel --no-deps --no-build-isolation -w /wheels flash-attn==2.7.3
+RUN pip wheel --no-deps --no-build-isolation -w /wheels /src/CuMesh \
     && pip wheel --no-deps --no-build-isolation -w /wheels /src/FlexGEMM \
     && pip wheel --no-deps --no-build-isolation -w /wheels /src/TRELLIS.2/o-voxel \
-    && pip wheel --no-deps --no-build-isolation -w /wheels flash-attn==2.7.3 \
     && ls -la /wheels
 
 # --------------------------------------------------------------------------- #
