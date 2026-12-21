@@ -76,6 +76,26 @@ chair 99.99%, rock 99.99%, character 100%, alice1 90.8% at 512 and 97.8% at 1024
   textured export uses it. That needs a licence decision or a replacement rasteriser
   before the textured path can ship.
 - Two fixes for `transformers` 5.x are in `scripts/bench_trellis2.py`.
+
+### Our baker fits its output (tested 2026-12-21)
+
+`alice1/our_baker_on_trellis2.png` — TRELLIS.2's mesh and UVs, textured by
+`core.gsbake` from TRELLIS.2's voxel colours. Compare `alice1/trellis2_512_textured.png`.
+
+- TRELLIS.2 generated with `nvdiffrast` **not installed**
+  (`scripts/setup_pod_trellis2_no_nvdiffrast.sh` drops one import from `o_voxel`).
+- Its appearance is a sparse voxel grid of plain RGB (344,060 voxels at 512), which
+  `ColorField` takes unchanged. Bake: 7.9 s on a CPU for 1024 px, 2.0 MB file.
+- Not proven: the mesh and UVs came from TRELLIS.2's exporter, and from a different
+  generation than the voxels. Its clean-up, simplify and unwrap steps are `cumesh`
+  (MIT) and precede the `nvdiffrast` calls, but were not run in isolation.
+- **Do not decimate the raw mesh directly.** It has heavily overlapping faces;
+  `cumesh.simplify` alone left 6,535 vertices and shards (`scripts/bake_t2_local.py`
+  reproduces this). Rebuild the surface first, as the exporter does.
+- `core.gsbake` samples the nearest voxel; the exporter interpolates. Worth adding.
+
+`*.glb` files are git-ignored repo-wide, so the meshes named here exist only where
+the benchmark was run.
 - Not measured: reangle silhouette IoU, and a same-pod TRELLIS v1 timing baseline.
 
 RMBG-1.4 (TripoSG's default matting model) carries its own non-commercial licence;
