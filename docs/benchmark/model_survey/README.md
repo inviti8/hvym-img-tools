@@ -168,3 +168,65 @@ Render of what it returned: [`backbone/alice1_reangle_serverless.png`](backbone/
   worker actually reused it was not checked.
 - rc1's cold-start figure (472.5 s) is not comparable: its model loaded but its
   jobs all failed.
+
+## How far resolution can be pushed, and what it buys
+
+One RTX 4090 (24 GB), seed 0. Raw:
+[`backbone/resolution_sweep_resident.jsonl`](backbone/resolution_sweep_resident.jsonl),
+[`backbone/resolution_sweep_lowvram.jsonl`](backbone/resolution_sweep_lowvram.jsonl).
+Script: `scripts/sweep_resolution.py`. Renders are untextured and flat-shaded
+(`scripts/render_shaded.py`), so what shows is geometry only.
+
+There are two knobs and they are not alike.
+
+**Generation mode is where detail comes from.**
+[`backbone/resolution_head.png`](backbone/resolution_head.png),
+[`backbone/resolution_full.png`](backbone/resolution_full.png),
+[`backbone/resolution_character_modes.png`](backbone/resolution_character_modes.png).
+At 512 alice1's face is a smooth mask; at 1024 it has eyes, lips, hair strands
+and apron straps; 1536 adds finer hair and cloth folds.
+
+| mode | alice1 | character | chair |
+|---|---|---|---|
+| 512: generate / peak VRAM | (first call, tuning) / 16.6 GB | 5.9 s / 18.4 GB | 38.0 s (tuning) / 18.4 GB |
+| 1024_cascade | 35.9 s (tuning) / 17.5 GB | 10.8 s / 18.4 GB | 18.4 s / 18.9 GB |
+| 1536_cascade | 38.1 s (tuning) / 19.8 GB | 17.2 s / 19.7 GB | **out of memory** |
+| 1536_cascade, low-VRAM mode | 26.5 s / 4.6 GB | - | 45.5 s / 11.7 GB |
+| raw faces 512 / 1024 / 1536 | 1.1M / 3.4M / 9.6M | 0.9M / 4.4M / 8.1M | 2.5M / 5.8M / 23.4M |
+
+Times marked "tuning" include FlexGEMM's one-off kernel autotuning for a
+problem size it had not seen; the character column, run after alice1, is the
+clean one. 1024 fitted for all three subjects with models resident, including
+the chair that ran out of memory at 1024 through upstream's exporter earlier.
+
+**The line-art chair did not improve.** At 1024 its surfaces pick up ridges and
+stray slivers ([`backbone/resolution_chair_modes.png`](backbone/resolution_chair_modes.png)).
+One subject, one seed.
+
+**Face count only decides how faithfully that detail is kept.** The surface
+rebuild costs 0.7 s at 512, 2.7-4.9 s at 1024 and 6-8 s at 1536, whatever the
+target, and the .glb grows linearly: 0.34 MB at 20k, 1.7 MB at 100k, 3.4 MB at
+200k, 8.5 MB at 500k. Distance from the 500k result, in 512-grid voxels, alice1:
+
+| | 20k | 100k |
+|---|---|---|
+| 512: p50 / p95 / p99 | 0.48 / 0.87 / 1.05 | 0.40 / 0.82 / 1.02 |
+| 1024: p50 / p95 / p99 | 0.55 / 0.95 / 1.14 | 0.45 / 0.92 / 1.09 |
+
+By that number 20k and 100k are close; by eye they are not - 20k is visibly
+faceted and 100k is not, and 500k is indistinguishable from 100k at 512. At
+1024 and above, 100k is where the model's extra detail first survives.
+
+Against the model's *raw* mesh every rebuild sits about 1.2 voxels away at the
+median regardless of face count, and a third of the raw surface is more than 2
+voxels from the result. The raw mesh has overlapping and interior faces, so
+that is not a clean measure of loss, but the rebuild may also be inflating the
+surface by a voxel. Not isolated.
+
+**Texture size** (alice1, `texture=color`): 1024 px on 20k faces 5.6 s;
+2048 px 10-15 s; 2048 px on 100k 21-35 s; 4096 px on 100k 58-81 s; 4096 px on
+500k 150 s at 512 and **1452 s** at 1536 - the UV unwrap does not scale.
+Coverage falls from 0.53 at 1024 px to 0.29 at 2048 and 0.11 at 4096: the baker
+takes a fixed number of surface samples, so a larger atlas is mostly filled in
+rather than sampled. Above 1024 px it needs its sample count raised with the
+atlas before a bigger texture means a sharper one.
