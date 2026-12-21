@@ -11,14 +11,30 @@ with it (docs/tools/hallucinate.md records that decision).
 """
 from __future__ import annotations
 
+import os
 from typing import Literal
 
 from pydantic import BaseModel, Field
 
-from ...backbones import get_backbone, warm_kernels
+from ...backbones import backbone_names, get_backbone, model_key_for, warm_kernels
 from ...backbones.trellis import TRELLIS_MODEL_KEY, load_trellis
+from ...backbones.trellis2 import TRELLIS2_MODEL_KEY, load_trellis2
 from ...core.tool import Context, FileBytes, MediaResponse, Tool
 from .pipeline import TARGET_FACES_DEFAULT, run_pipeline
+
+
+#: Operator override, read per request. An image sets this to the backbone whose
+#: weights it carries, which is what moves `mesh` and
+#: `reangle` to a new backbone together rather than one at a time.
+BACKBONE_ENV = "HVYM_MESH_BACKBONE"
+
+#: What ships when nothing says otherwise.
+SHIPPING_BACKBONE = "trellis"
+
+
+def default_backbone() -> str:
+    """The backbone this worker uses when the request does not name one."""
+    return os.environ.get(BACKBONE_ENV) or SHIPPING_BACKBONE
 
 
 class MeshInput(BaseModel):
@@ -44,11 +60,24 @@ class MeshInput(BaseModel):
             "it to reroll."
         ),
     )
-    texture: Literal["none", "gaussian", "cloud"] = Field(
+    backbone: str = Field(
+        default_factory=default_backbone,
+        description=(
+            "Reconstruction backbone: 'trellis' or 'trellis2'. Both MIT. A field "
+            "rather than a server-side switch so it is part of the cache key: "
+            "the same sketch through a different model is a different mesh. A "
+            "backbone this worker has no weights for is rejected."
+        ),
+    )
+    texture: Literal["none", "color", "gaussian", "cloud"] = Field(
         default="none",
         description=(
             "'none' returns bare geometry, which is the tool's contract and its "
-            "default. 'gaussian' bakes the appearance TRELLIS already decoded "
+            "default. 'color' bakes the appearance the backbone decoded from "
+            "the drawing onto a UV atlas; it is meant for a coloured, rendered "
+            "drawing, and line art comes back black or mottled "
+            "(docs/benchmark/model_survey/README.md). 'gaussian' is the same "
+            "request under its original name: it bakes the appearance TRELLIS already decoded "
             "from the sketch onto a UV atlas -- no second model, no extra "
             "weights, and still MIT (docs/tools/mesh.md §6). Evaluation-grade: "
             "it exists to be looked at before anything depends on it. "
@@ -81,13 +110,22 @@ class MeshInput(BaseModel):
 class MeshTool(Tool):
     name = "mesh"
     summary = "Sketch → untextured 3D reference mesh to draw over"
-    version = "0.3.0"
+    # 0.4.0: a transparent drawing keeps its alpha instead of being flattened
+    #        onto whatever its hidden pixels held, and `backbone` joins the
+    #        request. The first changes the mesh for any transparent input.
+    version = "0.4.0"
 
     InputModel = MeshInput
     OutputModel = MediaResponse  # binary .glb
 
     def model_loaders(self) -> dict[str, object]:
-        return {TRELLIS_MODEL_KEY: load_trellis}
+        """Every backbone this tool can serve; `models_needed` warms only one."""
+        return {TRELLIS_MODEL_KEY: load_trellis, TRELLIS2_MODEL_KEY: load_trellis2}
+
+    def models_needed(self) -> list[str]:
+        """Warm the default backbone only. No image carries both sets of
+        weights, and warming the absent one would fail the worker at startup."""
+        return [model_key_for(default_backbone())]
 
     def warmup(self, ctx: Context) -> None:
         """Run one tiny reconstruction so CUDA/spconv kernels initialise here.
@@ -99,13 +137,22 @@ class MeshTool(Tool):
         Deduplicated by model identity in `warm_kernels`, because `reangle` may
         be sharing this worker and the same TRELLIS pipeline.
         """
-        backbone = get_backbone("trellis", ctx.models.get(TRELLIS_MODEL_KEY))
-        warm_kernels(backbone, TRELLIS_MODEL_KEY)
+        name = default_backbone()
+        key = model_key_for(name)
+        warm_kernels(get_backbone(name, ctx.models.get(key)), key)
 
     def run(self, req: MeshInput, ctx: Context) -> MediaResponse:
         # Declared in model_loaders, so this is a dict lookup rather than the
         # ~14s pipeline load.
-        backbone = get_backbone("trellis", ctx.models.get(TRELLIS_MODEL_KEY))
+        model_key = model_key_for(req.backbone)
+        try:
+            model = ctx.models.get(model_key)
+        except KeyError as exc:
+            raise RuntimeError(
+                f"backbone {req.backbone!r} needs model {model_key!r}, which this "
+                f"worker does not carry. Ask for one of {backbone_names()}."
+            ) from exc
+        backbone = get_backbone(req.backbone, model)
         result = run_pipeline(
             req.image,
             backbone=backbone,

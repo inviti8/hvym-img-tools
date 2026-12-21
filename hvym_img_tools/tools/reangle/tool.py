@@ -36,6 +36,7 @@ from pydantic import BaseModel, Field
 
 from ...backbones import warm_kernels
 from ...backbones.trellis import TRELLIS_MODEL_KEY, load_trellis
+from ...backbones.trellis2 import TRELLIS2_MODEL_KEY, load_trellis2
 from ...core.imageio import DEFAULT_TEXTURE_SIZE
 from ...core.tool import Context, FileBytes, MediaResponse, Tool
 from . import reconstruct as backbones
@@ -70,8 +71,9 @@ class ReangleInput(BaseModel):
     backbone: str = Field(
         default_factory=default_backbone,
         description=(
-            "Reconstruction backbone: 'trellis' (default, sounder geometry) or "
-            "'triposr' (tighter silhouette). Both MIT. A backbone this worker "
+            "Reconstruction backbone: 'trellis' (default, sounder geometry), "
+            "'trellis2' (keeps thin parts v1 drops) or "
+            "'triposr' (tighter silhouette). All MIT. A backbone this worker "
             "has no weights for is rejected rather than silently substituted."
         ),
     )
@@ -115,7 +117,11 @@ class ReangleTool(Tool):
     #        and `seed` join the request. The version is part of the cache key,
     #        so this is what stops a TripoSR result being served for a request
     #        that now means TRELLIS.
-    version = "0.3.0"
+    # 0.4.0: front detection searches yaw as well as the six axis views, and the
+    #        delivered mesh is turned to match. Every backbone's output changes
+    #        for a drawing not made square-on, so cached 0.3.0 results must not
+    #        be served for it.
+    version = "0.4.0"
 
     InputModel = ReangleInput
     OutputModel = MediaResponse  # binary .glb
@@ -132,6 +138,7 @@ class ReangleTool(Tool):
             ISNET_MODEL_KEY: load_isnet,
             backbones.TRIPOSR_MODEL_KEY: backbones.load_triposr,
             TRELLIS_MODEL_KEY: load_trellis,
+            TRELLIS2_MODEL_KEY: load_trellis2,
         }
 
     def models_needed(self) -> list[str]:

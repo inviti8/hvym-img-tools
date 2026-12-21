@@ -100,3 +100,39 @@ the benchmark was run.
 
 RMBG-1.4 (TripoSG's default matting model) carries its own non-commercial licence;
 a shipped tool would use our isnet matte instead.
+
+## The backbone, in the repo
+
+`hvym_img_tools/backbones/trellis2.py`, run through the real `mesh` and
+`reangle` pipelines on an RTX 4090 with nvdiffrast not installed (and confirmed
+not imported at the end of the run). Raw log: [`backbone/verify.json`](backbone/verify.json).
+
+| | alice1 | character | chair |
+|---|---|---|---|
+| `mesh`, untextured, warm | 8.1-8.4 s | 8.6 s | 9.3 s |
+| `mesh`, `texture=color` | 17.2 s (bake 8.7) | 15.8 s (bake 7.9) | 19.2 s (bake 9.9) |
+| `reangle` | 11.2 s | 12.0 s | 17.5 s |
+| yaw found, IoU before -> after | -38 deg, 0.548 -> 0.712 | -36 deg, 0.641 -> 0.794 | none, 0.188 |
+| raw faces -> after rebuild -> delivered | 888k -> 38.7k -> 20k | 914k -> 38.7k -> 20k | 1.92M -> 38.7k -> 20k |
+| peak VRAM | 18.4 GB | 18.4 GB | 18.4 GB |
+
+- [`backbone/alice1_reangle.png`](backbone/alice1_reangle.png),
+  [`backbone/character_reangle.png`](backbone/character_reangle.png): the
+  delivered reangle meshes. Stick, bundle, feather and flower are all there.
+- **The mesh tool was flattening transparent drawings.** It decoded to RGB, and
+  alice1's hidden pixels are black. Two seeds each way:
+  [flattened](backbone/alice1_mesh_color_flattened.png) loses the bundle and
+  turns the dress dark green; [alpha kept](backbone/alice1_mesh_color_alpha_kept.png)
+  does neither. Fixed in `tools/mesh/pipeline.py` (mesh 0.4.0). The live
+  TRELLIS v1 `mesh` result for alice1 above went through the same flattening,
+  so that comparison understates v1; the reangle comparison is unaffected,
+  because reangle mattes with isnet first.
+- **Not explained:** in the first process, the first `mesh` call took 101.8 s
+  and the first call on the chair 45.0 s, after a 90 s warm-up. A second process
+  on the same pod warmed in 20.1 s and ran every call in 8.1-9.3 s. Something is
+  being built once per machine; it was not isolated.
+- **Load is slow even with weights on disk:** 234.7 s on the second process
+  (327.5 s on the first, which also downloaded). That is the number a
+  serverless cold start would pay, and it is far above TRELLIS v1's ~57 s.
+- The chair's reangle IoU is 0.188 with or without the search. It is line art;
+  nothing here suggests the backbone is at fault, and it was not investigated.

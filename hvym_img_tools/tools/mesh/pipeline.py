@@ -51,12 +51,21 @@ def _texture_from_gaussian(mesh, cloud, texture_size: int, resolution: int | Non
 
     # Derived from the atlas the unwrap actually produced, not guessed. A fixed
     # default is what made the first probe unreadable.
+    field_kwargs = {}
     if resolution is None:
         resolution = texel_matched_resolution(verts, faces, uv, texture_size)
+        native = cloud.native_resolution()
+        if native is not None:
+            # A gridded cloud (TRELLIS.2) holds one colour per voxel. Asking for
+            # a finer field than the grid leaves most cells empty, and a miss
+            # falls to a coarser level -- so over-resolving *blurs*. Cap at the
+            # grid, and halve between levels so a near miss stays near.
+            resolution = min(resolution, native)
+            field_kwargs["growth"] = 2
     log.info("gaussian bake: %d gaussians, colour field at res=%d for a %dpx atlas",
              len(cloud), resolution, texture_size)
 
-    field = cloud.field(resolution=resolution)
+    field = cloud.field(resolution=resolution, **field_kwargs)
     rgb, coverage = bake_texture(verts, faces, uv, field, size=texture_size)
     art = Image.fromarray(rgb, "RGB")
     return textured_glb(verts, faces, uv, art), coverage
@@ -90,9 +99,16 @@ def run_pipeline(
 
         return _T()
 
-    image = decode_image(image_bytes, "RGB")
+    # Keep the alpha. A drawing exported on a transparent background has
+    # *something* in its hidden pixels, usually black, and flattening to RGB
+    # shows that to the backbone as a black backdrop for its own matting to
+    # guess at. Measured on alice1 through TRELLIS.2, at two seeds: flattened,
+    # the bundle on the stick was lost and the teal dress came back dark green;
+    # with the alpha kept, neither happened. Each backbone decides what to do
+    # with an opaque image (backbones/__init__.py), so RGBA is always safe here.
+    image = decode_image(image_bytes, "RGBA")
     cloud = None
-    wants_appearance = texture in ("gaussian", "cloud")
+    wants_appearance = texture in ("color", "gaussian", "cloud")
     with _timed("reconstruct"):
         if wants_appearance:
             if not hasattr(backbone, "reconstruct_appearance"):
