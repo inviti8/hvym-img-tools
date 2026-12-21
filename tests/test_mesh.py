@@ -46,7 +46,7 @@ def test_tool_is_registered_alongside_reangle():
 
 def test_defaults_match_the_measured_recommendation():
     """20k is where every test subject landed at ~0.3 MB and >=0.994 silhouette."""
-    assert MeshInput.model_fields["target_faces"].default == TARGET_FACES_DEFAULT == 20_000
+    assert MeshInput.model_fields["target_faces"].default is None and TARGET_FACES_DEFAULT == 20_000
     assert MeshInput(image=b"x").seed == 0, "a random seed would never hit the cache"
 
 
@@ -54,7 +54,7 @@ def test_target_faces_is_bounded():
     with pytest.raises(Exception):
         MeshInput(image=b"x", target_faces=500)        # below the floor
     with pytest.raises(Exception):
-        MeshInput(image=b"x", target_faces=500_000)    # above the ceiling
+        MeshInput(image=b"x", target_faces=500_001)    # above the ceiling
 
 
 def test_mesh_needs_trellis_not_triposr():

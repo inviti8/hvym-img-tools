@@ -179,3 +179,142 @@ def test_mesh_hands_the_backbone_the_drawings_own_alpha():
     buf = io.BytesIO(); img.save(buf, "PNG")
     run_pipeline(buf.getvalue(), backbone=_Spy())
     assert seen == {"mode": "RGBA", "alpha_min": 0}
+
+
+# --- detail levels -------------------------------------------------------------
+
+def test_detail_levels_are_the_measured_ones():
+    assert trellis2.DETAIL_LEVELS == {
+        "standard": ("512", 20_000, False),
+        "high": ("1024_cascade", 100_000, False),
+        "ultra": ("1536_cascade", 200_000, True),
+    }
+
+
+class _FakeRaw:
+    """Enough of TRELLIS.2's MeshWithVoxel for `_run` to get to `_clean`."""
+    voxel_size = 1 / 512
+
+    def __init__(self):
+        import types
+        self.faces = types.SimpleNamespace(shape=(1_000_000, 3))
+
+
+class _FakePipe:
+    low_vram = False
+
+    def __init__(self, fail_first=False):
+        import types
+        self.calls, self.fail_first, self.moved = [], fail_first, []
+        self.device = "cuda"
+        mk = lambda name: types.SimpleNamespace(cpu=lambda: self.moved.append(name))
+        self.models = {"a": mk("a"), "b": mk("b")}
+        self.image_cond_model, self.rembg_model = mk("cond"), mk("rembg")
+
+    def to(self, device):
+        self.moved.append(("to", device))
+
+    def run(self, image, *, seed, pipeline_type):
+        self.calls.append((pipeline_type, self.low_vram))
+        if self.fail_first and len(self.calls) == 1:
+            raise RuntimeError("CUDA out of memory. Tried to allocate 2.60 GiB.")
+        return [_FakeRaw()]
+
+
+def _backbone(monkeypatch, pipe):
+    pytest.importorskip("torch")
+    cleaned = []
+
+    def fake_clean(raw, target):
+        import torch
+        cleaned.append(target)
+        box = trimesh.creation.box()
+        return torch.tensor(box.vertices), torch.tensor(box.faces)
+
+    monkeypatch.setattr(trellis2, "_clean", fake_clean)
+    return trellis2.Trellis2Backbone(pipe), cleaned
+
+
+def test_each_level_picks_its_mode_and_face_budget(monkeypatch):
+    pipe = _FakePipe()
+    bb, cleaned = _backbone(monkeypatch, pipe)
+    img = Image.new("RGB", (8, 8))
+    for level in ("standard", "high", "ultra"):
+        bb.reconstruct(img, detail=level)
+    assert pipe.calls == [("512", False), ("1024_cascade", False), ("1536_cascade", True)], \
+        "ultra always runs in low-VRAM mode; the others stay resident"
+    assert pipe.moved[-1] == ("to", "cuda") and pipe.low_vram is False, "and back for the next job"
+    # standard rebuilds above its target so the pipeline's decimation decides
+    assert cleaned == [trellis2.CLEAN_FACES, 100_000, 200_000]
+
+
+def test_an_explicit_face_count_wins_over_the_level(monkeypatch):
+    pipe = _FakePipe()
+    bb, cleaned = _backbone(monkeypatch, pipe)
+    bb.reconstruct(Image.new("RGB", (8, 8)), detail="high", target_faces=300_000)
+    assert cleaned == [300_000]
+
+
+def test_unknown_detail_is_named(monkeypatch):
+    bb, _ = _backbone(monkeypatch, _FakePipe())
+    with pytest.raises(ValueError, match="extreme"):
+        bb.reconstruct(Image.new("RGB", (8, 8)), detail="extreme")
+
+
+def test_out_of_memory_retries_in_low_vram_and_restores(monkeypatch):
+    pipe = _FakePipe(fail_first=True)
+    bb, _ = _backbone(monkeypatch, pipe)
+
+    bb.reconstruct(Image.new("RGB", (8, 8)), detail="high")
+
+    assert pipe.calls == [("1024_cascade", False), ("1024_cascade", True)]
+    assert pipe.moved[:4] == ["a", "b", "cond", "rembg"], "everything off the GPU first"
+    assert pipe.moved[-1] == ("to", "cuda") and pipe.low_vram is False, "and back for the next job"
+
+
+def test_other_errors_are_not_retried(monkeypatch):
+    pipe = _FakePipe()
+    pipe.run = lambda *a, **k: (_ for _ in ()).throw(RuntimeError("bad input"))
+    bb, _ = _backbone(monkeypatch, pipe)
+    with pytest.raises(RuntimeError, match="bad input"):
+        bb.reconstruct(Image.new("RGB", (8, 8)))
+
+
+class _LevelSpy:
+    detail_levels = ("standard", "high", "ultra")
+
+    def __init__(self):
+        self.seen = []
+
+    def default_target_faces(self, detail="standard"):
+        return {"standard": 20_000, "high": 100_000, "ultra": 200_000}[detail]
+
+    def reconstruct(self, image, **kw):
+        self.seen.append(kw)
+        return trimesh.creation.icosphere(subdivisions=5)  # 20,480 faces
+
+
+def test_mesh_passes_detail_and_follows_its_face_budget():
+    spy = _LevelSpy()
+    res = run_pipeline(_png(), backbone=spy, detail="high", target_faces=None)
+    assert spy.seen[0]["detail"] == "high" and spy.seen[0]["target_faces"] == 100_000
+    assert res.faces_out == 20_480, "under the budget, so left alone"
+    res = run_pipeline(_png(), backbone=spy, detail="standard", target_faces=None)
+    assert res.faces_out <= 20_000
+
+
+def test_a_backbone_with_one_resolution_refuses_other_levels():
+    class _V1:
+        def reconstruct(self, image, **_):
+            return trimesh.creation.box()
+
+    with pytest.raises(RuntimeError, match="detail='high'"):
+        run_pipeline(_png(), backbone=_V1(), detail="high")
+    run_pipeline(_png(), backbone=_V1())  # standard is always fine
+
+
+def test_detail_is_part_of_the_cache_key_and_defaults_to_standard():
+    tool = MeshTool()
+    assert MeshInput(image=_png()).detail == "standard"
+    assert tool.cache_key_parts(MeshInput(image=_png())) != \
+        tool.cache_key_parts(MeshInput(image=_png(), detail="high"))

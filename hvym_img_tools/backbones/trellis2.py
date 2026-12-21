@@ -64,10 +64,30 @@ REMBG_REPO_ID = os.environ.get("TRELLIS2_REMBG_REPO_ID", "ZhengPeng7/BiRefNet")
 #: "512" is the only mode measured to fit 24 GB with models resident.
 PIPELINE_TYPE = os.environ.get("TRELLIS2_PIPELINE_TYPE", "512")
 
-#: Faces left after the rebuild. Above any caller's target, so the pipeline's
-#: own `decimate` still decides the delivered count -- on a clean surface, where
-#: it works.
+#: Fewest faces left after the rebuild. Above the standard target, so the
+#: pipeline's own `decimate` still decides the delivered count -- on a clean
+#: surface, where it works. A caller asking for more gets the rebuild done
+#: straight to that count instead.
 CLEAN_FACES = int(os.environ.get("TRELLIS2_CLEAN_FACES", "40000"))
+
+#: detail -> (generation mode, faces delivered when the request names none).
+#:
+#: Measured on a 24 GB card (docs/benchmark/model_survey/README.md, "How far
+#: resolution can be pushed"). The mode is where detail comes from -- at 512 a
+#: face is a smooth mask, at 1024 it has eyes and hair strands, 1536 adds finer
+#: folds -- and the face count only decides how much of it survives: 20k is
+#: visibly faceted, 100k is where that stops.
+#:
+#: The last element is whether the level always runs in low-VRAM mode. Ultra
+#: does. With the models resident 1536 peaks at 19.7-22 GB on 24, and it ran out
+#: of memory for a chair in one run and for alice1 in another -- and after that
+#: kind of failure the retry itself failed once. Starting in low-VRAM mode is
+#: slower (26-46 s against 17 s) and has not failed.
+DETAIL_LEVELS: dict[str, tuple[str, int, bool]] = {
+    "standard": (PIPELINE_TYPE, TARGET_FACES_DEFAULT, False),
+    "high": ("1024_cascade", 100_000, False),
+    "ultra": ("1536_cascade", 200_000, True),
+}
 
 
 def load_trellis2(device: str) -> Any:
@@ -181,22 +201,44 @@ def _clean(raw: Any, target_faces: int) -> tuple[Any, Any]:
     return mesh.read()
 
 
+def _is_oom(exc: BaseException) -> bool:
+    import torch
+
+    return isinstance(exc, torch.cuda.OutOfMemoryError) or "out of memory" in str(exc).lower()
+
+
 class Trellis2Backbone:
     """Wraps a warm TRELLIS.2 pipeline as a `Backbone`."""
+
+    #: Read by callers that must refuse a `detail` this backbone cannot honour,
+    #: rather than silently returning the standard mesh under another name.
+    detail_levels = tuple(DETAIL_LEVELS)
 
     def __init__(self, model: Any) -> None:
         self._pipe = model
 
-    def reconstruct(self, image: Image.Image, *, seed: int = 0, **_: Any) -> Any:
-        """Drawing -> `trimesh.Trimesh`, untextured, already rebuilt and under
-        `CLEAN_FACES`. Z-up, like TRELLIS v1.
+    def default_target_faces(self, detail: str = "standard") -> int:
+        return DETAIL_LEVELS[detail][1]
 
-        Surplus keywords (`mc_resolution`) are ignored, as in every backbone.
+    def reconstruct(
+        self, image: Image.Image, *, seed: int = 0, detail: str = "standard",
+        target_faces: int | None = None, **_: Any,
+    ) -> Any:
+        """Drawing -> `trimesh.Trimesh`, untextured and already rebuilt. Z-up,
+        like TRELLIS v1.
+
+        The rebuild leaves `max(CLEAN_FACES, target_faces)` faces, so a caller's
+        own decimation still has the last word. Surplus keywords
+        (`mc_resolution`) are ignored, as in every backbone.
         """
-        mesh, _ = self._run(image, seed=seed, appearance=False)
+        mesh, _ = self._guarded(image, seed=seed, appearance=False,
+                                detail=detail, target_faces=target_faces)
         return mesh
 
-    def reconstruct_appearance(self, image: Image.Image, *, seed: int = 0, **_: Any):
+    def reconstruct_appearance(
+        self, image: Image.Image, *, seed: int = 0, detail: str = "standard",
+        target_faces: int | None = None, **_: Any,
+    ):
         """Drawing -> `(trimesh.Trimesh, GaussianCloud)`.
 
         The cloud is the model's decoded base colour, one sample per occupied
@@ -204,16 +246,72 @@ class Trellis2Backbone:
         texture is 2D artwork and gets the same unlit material as everything
         else here (`core.meshops.textured_glb`).
         """
-        return self._run(image, seed=seed, appearance=True)
+        return self._guarded(image, seed=seed, appearance=True,
+                             detail=detail, target_faces=target_faces)
 
-    def _run(self, image: Image.Image, *, seed: int, appearance: bool):
+    def _guarded(self, image, **kwargs):
+        """Run the level the way it was measured to work, with one retry.
+
+        Ultra goes straight to low-VRAM mode (see `DETAIL_LEVELS`). The other
+        levels run with the models resident and fall back to low-VRAM mode if
+        they run out of memory, which no measured subject has made them do. The
+        fallback is best effort: a CUDA allocation failure can leave the
+        context unable to do anything, and then the retry fails too.
+        """
+        detail = kwargs.get("detail", "standard")
+        if detail in DETAIL_LEVELS and DETAIL_LEVELS[detail][2] and not self._pipe.low_vram:
+            return self._run_low_vram(image, **kwargs)
+        try:
+            return self._run(image, **kwargs)
+        except Exception as exc:  # noqa: BLE001 - narrowed just below
+            if not _is_oom(exc) or self._pipe.low_vram:
+                raise
+            log.warning("TRELLIS.2 ran out of memory at detail=%s; retrying in "
+                        "low-VRAM mode", detail)
+        return self._run_low_vram(image, **kwargs)
+
+    def _run_low_vram(self, image, **kwargs):
+        import gc
+
+        import torch
+
+        pipe = self._pipe
+        device = pipe.device
+        # Upstream's low-VRAM mode moves each model on to the GPU as it is
+        # needed and back off afterwards, so it must start with them off it.
+        for model in pipe.models.values():
+            model.cpu()
+        pipe.image_cond_model.cpu()
+        if pipe.rembg_model is not None:
+            pipe.rembg_model.cpu()
+        gc.collect()
+        torch.cuda.empty_cache()
+        pipe.low_vram = True
+        try:
+            return self._run(image, **kwargs)
+        finally:
+            pipe.low_vram = False
+            gc.collect()
+            torch.cuda.empty_cache()
+            pipe.to(device)
+
+    def _run(self, image: Image.Image, *, seed: int, appearance: bool,
+             detail: str = "standard", target_faces: int | None = None):
         import numpy as np
         import torch
         import trimesh
 
         from ..core.gsbake import GaussianCloud
 
-        out = self._pipe.run(_as_trellis2_input(image), seed=seed, pipeline_type=PIPELINE_TYPE)
+        try:
+            pipeline_type, level_faces, _low = DETAIL_LEVELS[detail]
+        except KeyError:
+            raise ValueError(
+                f"unknown detail {detail!r}; available: {sorted(DETAIL_LEVELS)}"
+            ) from None
+        clean_faces = max(CLEAN_FACES, target_faces or level_faces)
+
+        out = self._pipe.run(_as_trellis2_input(image), seed=seed, pipeline_type=pipeline_type)
         if not out:
             raise RuntimeError("TRELLIS.2 returned no mesh")
         raw = out[0]
@@ -236,7 +334,7 @@ class Trellis2Backbone:
                 spacing=voxel,
             )
 
-        vertices, faces = _clean(raw, CLEAN_FACES)
+        vertices, faces = _clean(raw, clean_faces)
         mesh = trimesh.Trimesh(
             vertices=vertices.detach().float().cpu().numpy(),
             faces=faces.detach().cpu().numpy(),
@@ -244,7 +342,7 @@ class Trellis2Backbone:
         )
         del raw, out
         torch.cuda.empty_cache()
-        log.info("TRELLIS.2: %d raw faces -> %d after rebuild%s", faces_raw, len(mesh.faces),
+        log.info("TRELLIS.2 %s: %d raw faces -> %d after rebuild%s", pipeline_type, faces_raw, len(mesh.faces),
                  f", {len(cloud)} colour voxels" if cloud is not None else "")
         return mesh, cloud
 

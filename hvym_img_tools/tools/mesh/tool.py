@@ -41,14 +41,30 @@ class MeshInput(BaseModel):
     """Multipart: the sketch, plus how much geometry to keep."""
 
     image: FileBytes = Field(description="Rough sketch (PNG/JPEG), any size or background")
-    target_faces: int = Field(
-        default=TARGET_FACES_DEFAULT,
-        ge=2_000,
-        le=200_000,
+    detail: Literal["standard", "high", "ultra"] = Field(
+        default="standard",
         description=(
-            "Decimation target, an absolute count so the response size is "
-            "predictable whatever the model produced. 20k keeps ~99.5% of the "
-            "silhouette at ~0.3 MB; raw output is 176k-1.2M faces, up to 20.8 MB."
+            "How much detail the model generates. **TRELLIS.2 only** -- TRELLIS "
+            "v1 has one resolution and rejects anything but 'standard'. "
+            "'standard' generates at 512 and delivers 20k faces (~8 s, 0.3 MB): "
+            "a face is a smooth mask. 'high' generates at 1024 and delivers "
+            "100k (~15 s, 1.7 MB): eyes, hair strands, straps. 'ultra' "
+            "generates at 1536 and delivers 200k (~25-55 s, 3.4 MB): finer hair "
+            "and folds. Measured on rendered drawings; a line-art chair came "
+            "back rougher at 'high' than at 'standard' "
+            "(docs/benchmark/model_survey/README.md)."
+        ),
+    )
+    target_faces: int | None = Field(
+        default=None,
+        ge=2_000,
+        le=500_000,
+        description=(
+            "Faces delivered, an absolute count so the response size is "
+            "predictable. Left unset it follows `detail`: 20k, 100k or 200k. "
+            "The file grows linearly, about 1.7 MB per 100k. Faces only "
+            "preserve what was generated: 20k is visibly faceted, 100k is not, "
+            "and past 100k nothing more shows at 'standard'."
         ),
     )
     seed: int = Field(
@@ -113,7 +129,9 @@ class MeshTool(Tool):
     # 0.4.0: a transparent drawing keeps its alpha instead of being flattened
     #        onto whatever its hidden pixels held, and `backbone` joins the
     #        request. The first changes the mesh for any transparent input.
-    version = "0.4.0"
+    # 0.5.0: `detail` joins the request and `target_faces` follows it when
+    #        unset. Textures take samples in proportion to the atlas.
+    version = "0.5.0"
 
     InputModel = MeshInput
     OutputModel = MediaResponse  # binary .glb
@@ -158,6 +176,7 @@ class MeshTool(Tool):
             backbone=backbone,
             target_faces=req.target_faces,
             seed=req.seed,
+            detail=req.detail,
             texture=req.texture,
             texture_size=req.texture_size,
             field_resolution=req.field_resolution,

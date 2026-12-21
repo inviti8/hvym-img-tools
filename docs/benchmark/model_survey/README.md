@@ -230,3 +230,26 @@ Coverage falls from 0.53 at 1024 px to 0.29 at 2048 and 0.11 at 4096: the baker
 takes a fixed number of surface samples, so a larger atlas is mostly filled in
 rather than sampled. Above 1024 px it needs its sample count raised with the
 atlas before a bigger texture means a sharper one.
+
+## The `detail` option on `mesh`
+
+Built from the sweep above and run through the real pipeline on an RTX 4090
+(alice1 unless noted, kernels already tuned):
+
+| detail | mode | faces delivered | time | file | peak VRAM |
+|---|---|---|---|---|---|
+| standard | 512 | 20,000 | 5.4-6.0 s | 0.35 MB | 16.4 GB |
+| high | 1024_cascade | ~97,000 | 10.6 s | 1.7 MB | 17.7 GB |
+| ultra | 1536_cascade, low-VRAM mode | ~197,000 | 26.8-30.2 s (chair 53.1 s) | 3.5 MB | under the 16.1 GB the resident models hold |
+
+- Ultra always runs in low-VRAM mode. The first build tried it resident with a
+  fallback: alice1 ran out of memory, and the retry then failed too with a bare
+  "CUDA error: out of memory" while moving a model. The same fallback did work
+  for the chair. After an allocation failure of that kind the retry is not
+  dependable, so ultra does not gamble on it; the other levels keep the fallback
+  as a safety net that no measured subject has triggered.
+- A standard or high job straight after an ultra one ran at its normal speed.
+- Texturing an ultra mesh is slow: `texture=color` at 2048 px took 177 s, 150 of
+  it the UV unwrap of 198k faces. High with a 2048 px texture took 38 s.
+- Texture samples now scale with the atlas: coverage at 2048 px went from 0.29
+  to 0.53.
