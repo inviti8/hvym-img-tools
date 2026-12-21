@@ -129,6 +129,13 @@ check "refused auth-disabled"   "auth is DISABLED" "$out"
 check "rolled back"             "AUTOMATICALLY ROLLED BACK" "$out"
 
 echo
+echo "=========== TEST 7b: signed identity is a gate too (shared key retired) ==========="
+out=$(FAKE_HEALTH='{"status":"ok","auth":false,"runpod_configured":true,"signed_identity":true,"payment":true}' bash /work/update_proxy.sh 0.1.7 2>&1)
+check "accepted signed identity" "signed identity is the gate" "$out"
+check "did not roll back"        "updated:" "$out"
+check "running image is 0.1.7"   "0.1.7" "$(cat /tmp/running_image)"
+
+echo
 echo "=========== TEST 8: --rollback ==========="
 out=$(bash /work/update_proxy.sh --rollback 2>&1)
 check "rolled back on demand"   "Rolling back to" "$out"

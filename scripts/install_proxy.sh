@@ -16,7 +16,7 @@
 # Actions:  (default) install/upgrade   --status   --uninstall   --print-proxy-conf
 set -euo pipefail
 
-IMAGE="ghcr.io/inviti8/hvym-img-proxy:${HVYM_IMAGE_TAG:-0.4.0}"
+IMAGE="ghcr.io/inviti8/hvym-img-proxy:${HVYM_IMAGE_TAG:-0.5.0}"
 NAME="hvym-img-proxy"
 PORT="${HVYM_BIND_PORT:-8080}"
 BIND="${HVYM_BIND_ADDR:-127.0.0.1}"
@@ -233,6 +233,7 @@ verify() {
 
   case "$health" in
     *'"auth":true'*) ok "auth is enabled" ;;
+    *'"signed_identity":true'*) ok "signed identity is the gate (shared key retired)" ;;
     *) die "auth is DISABLED -- refusing to report success. Check HVYM_API_KEY in $ENV_FILE" ;;
   esac
 
