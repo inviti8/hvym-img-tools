@@ -129,8 +129,12 @@ not imported at the end of the run). Raw log: [`backbone/verify.json`](backbone/
   because reangle mattes with isnet first.
 - **Not explained:** in the first process, the first `mesh` call took 101.8 s
   and the first call on the chair 45.0 s, after a 90 s warm-up. A second process
-  on the same pod warmed in 20.1 s and ran every call in 8.1-9.3 s. Something is
-  being built once per machine; it was not isolated.
+  on the same pod warmed in 20.1 s and ran every call in 8.1-9.3 s. The likely
+  cause, found afterwards in FlexGEMM's source and not measured: its Triton
+  kernels autotune on the first call at each new problem size and save the
+  result to `~/.flex_gemm/autotune_cache.json`. A serverless worker's home
+  directory is thrown away, so the endpoint should point
+  `FLEX_GEMM_AUTOTUNE_CACHE_PATH` at the network volume.
 - **Load is slow even with weights on disk:** 234.7 s on the second process
   (327.5 s on the first, which also downloaded). That is the number a
   serverless cold start would pay, and it is far above TRELLIS v1's ~57 s.

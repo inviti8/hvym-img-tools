@@ -130,17 +130,10 @@ RUN rm -rf /opt/TRELLIS.2/.git /opt/TRELLIS.2/assets /opt/TRELLIS.2/o-voxel
 # preloads them, but nothing guarantees an extension is imported after torch.
 ENV LD_LIBRARY_PATH=/usr/local/lib/python3.11/site-packages/nvidia/cuda_runtime/lib:/usr/local/lib/python3.11/site-packages/nvidia/cusparse/lib:/usr/local/lib/python3.11/site-packages/nvidia/cublas/lib:/usr/local/lib/python3.11/site-packages/nvidia/nvjitlink/lib
 
-# Prove everything imports BEFORE downloading 16 GB of weights, and that the
+# Prove the stack is installed BEFORE downloading 16 GB of weights, and that the
 # research-licensed rasteriser is neither installed nor reachable.
-RUN python -c "\
-import importlib.util, sys, os; \
-assert importlib.util.find_spec('nvdiffrast') is None, 'nvdiffrast must not be installed'; \
-import torch, cumesh, flex_gemm, o_voxel, flash_attn; \
-sys.path.insert(0, os.environ['TRELLIS2_PATH']); \
-from trellis2.pipelines import Trellis2ImageTo3DPipeline, rembg; \
-import cumesh.remeshing; \
-assert 'nvdiffrast' not in sys.modules; \
-print('ok: torch', torch.__version__, '| cumesh, flex_gemm, o_voxel, flash_attn | trellis2 imports, no nvdiffrast')"
+COPY docker/check_trellis2_imports.py /tmp/check_trellis2_imports.py
+RUN python /tmp/check_trellis2_imports.py
 
 # --- weights, baked in for a fast cold start -------------------------------
 COPY docker/fetch_trellis2.py /tmp/fetch_trellis2.py
