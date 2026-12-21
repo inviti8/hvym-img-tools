@@ -140,3 +140,31 @@ not imported at the end of the run). Raw log: [`backbone/verify.json`](backbone/
   serverless cold start would pay, and it is far above TRELLIS v1's ~57 s.
 - The chair's reangle IoU is 0.188 with or without the search. It is line art;
   nothing here suggests the backbone is at fault, and it was not investigated.
+
+## On RunPod Serverless
+
+`hvym-img-mesh:0.5.0-rc2` on a throwaway endpoint (ADA_24, EU-RO-1, FlashBoot,
+one worker, idle timeout 10 s), alice1. Raw:
+[`backbone/serverless_runs.json`](backbone/serverless_runs.json),
+[`backbone/serverless_restart_runs.json`](backbone/serverless_restart_runs.json).
+Render of what it returned: [`backbone/alice1_reangle_serverless.png`](backbone/alice1_reangle_serverless.png).
+
+| | queue delay | execution |
+|---|---|---|
+| first job ever (machine has to pull the ~25 GB image) | 614.9 s | 56.0 s |
+| next jobs, worker warm: mesh / mesh colour / reangle | 0.1 s | 12.4 / 7.7 / 6.3 s |
+| after 120 s idle | 1.7 s | 5.3 s |
+| after 120 s idle | 1.5 s | 6.6 s |
+| after 120 s idle | **162.9 s** | 11.6 s |
+
+- rc1 failed every job with "Failed to find C compiler": Triton compiles a
+  launcher per FlexGEMM kernel at run time. rc2 ships gcc.
+- Three restarts is not a distribution. Two resumed in under 2 s and one took
+  163 s; TRELLIS v1 on the same benchmark was 1-2 s or 56-110 s
+  (`../warm_start/README.md`). The bad case is worse here, as the 235 s load on
+  a pod predicted, and the first pull is 10 minutes against v1's 3-4.
+- The 56 s first execution is the kernel autotuning. The endpoint had
+  `FLEX_GEMM_AUTOTUNE_CACHE_PATH` on the network volume; whether a later cold
+  worker actually reused it was not checked.
+- rc1's cold-start figure (472.5 s) is not comparable: its model loaded but its
+  jobs all failed.

@@ -1,0 +1,72 @@
+[
+ {
+  "job": "cold_mesh_none",
+  "status": "COMPLETED",
+  "wall_s": 676.6,
+  "delay_s": 614.9,
+  "exec_s": 56.0,
+  "bytes": 359820,
+  "cache_key": "fdbcadf451404b9add3cb236cb4bda6878c9588b19d8422f5e490d5d50010e00",
+  "cached": false,
+  "elapsed": 54.999,
+  "filename": "reference.glb",
+  "media_type": "model/gltf-binary",
+  "tool_version": "0.4.0"
+ },
+ {
+  "job": "mesh_none_seed1",
+  "status": "COMPLETED",
+  "wall_s": 18.7,
+  "delay_s": 0.1,
+  "exec_s": 12.4,
+  "bytes": 356640,
+  "cache_key": "47b3e62745671f8920dc044bebf261cf467f9482bddddd9638ee4331988c66aa",
+  "cached": false,
+  "elapsed": 11.221,
+  "filename": "reference.glb",
+  "media_type": "model/gltf-binary",
+  "tool_version": "0.4.0"
+ },
+ {
+  "job": "mesh_color",
+  "status": "COMPLETED",
+  "wall_s": 15.4,
+  "delay_s": 0.1,
+  "exec_s": 7.7,
+  "bytes": 1700400,
+  "cache_key": "dac04ba9f93342167356211e3b4d0654a27742aaeda5a2521dfd8a37748061cd",
+  "cached": false,
+  "elapsed": 7.045,
+  "filename": "reference.glb",
+  "media_type": "model/gltf-binary",
+  "tool_version": "0.4.0"
+ },
+ {
+  "job": "reangle",
+  "status": "COMPLETED",
+  "wall_s": 11.7,
+  "delay_s": 0.1,
+  "exec_s": 6.3,
+  "bytes": 1457068,
+  "cache_key": "0c50b5767136d96aa73f4e015dd328c09ced1bd6c0139db0894cbfb5faa90887",
+  "cached": false,
+  "elapsed": 5.544,
+  "filename": "char.glb",
+  "media_type": "model/gltf-binary",
+  "tool_version": "0.4.0"
+ },
+ {
+  "job": "reangle_seed1",
+  "status": "COMPLETED",
+  "wall_s": 11.1,
+  "delay_s": 0.1,
+  "exec_s": 6.0,
+  "bytes": 1457008,
+  "cache_key": "aaaa70bb5c2cac9f59f9e00ff0879e06be101830ae0f67d5aec296a92f9fb0d8",
+  "cached": false,
+  "elapsed": 5.429,
+  "filename": "char.glb",
+  "media_type": "model/gltf-binary",
+  "tool_version": "0.4.0"
+ }
+]
