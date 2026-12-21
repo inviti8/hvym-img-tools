@@ -18,7 +18,8 @@ The proxy does no GPU work, so it can run on the cheapest always-on box availabl
 identity stops being the shared `X-API-Key` and becomes a per-request ed25519
 signature from the artist's own wallet (`core.identity`), and a live paid window
 becomes a precondition for spending GPU time (`billing`). Both are behind flags
-so this ships, and is observed, before it enforces.
+so this ships, and is observed, before it enforces. Once signed identity is
+enforced the shared key is not checked at all.
 
     HVYM_API_KEY=...            # the scoped key Inkternity holds
     RUNPOD_API_KEY=...          # NEVER leaves this process
@@ -102,11 +103,6 @@ def create_app() -> FastAPI:
     config = Config.from_env()
 
     auth = ApiKeyAuth.from_keys(config.api_keys)
-    if not auth.enabled:
-        log.warning(
-            "Proxy auth is DISABLED (HVYM_API_KEY unset) -- anyone who reaches this "
-            "proxy can spend GPU time. Set HVYM_API_KEY before exposing it."
-        )
 
     runpod_key = os.environ.get("RUNPOD_API_KEY", "").strip()
     # Tools live on separate serverless endpoints (docs/tools/mesh.md §5), so a
@@ -129,8 +125,6 @@ def create_app() -> FastAPI:
     if tool_endpoints:
         log.info("per-tool endpoints: %s", sorted(tool_endpoints))
 
-    guard = [Depends(_auth_dependency(auth))]
-
     # ---------------------------------------------------------------- billing
     # docs/X402_BILLING.md. Inert until its flags are set: with both off this
     # only *observes* -- it verifies whatever signatures arrive, logs what it
@@ -138,6 +132,20 @@ def create_app() -> FastAPI:
     # whole point of the phased rollout (§2): the meter can be watched running
     # against real traffic before it is allowed to turn anyone away.
     billing = Billing()
+    # The shared key is retired once signed identity is enforced: every guarded
+    # route below also calls identity_for(), which then refuses any request
+    # without a valid wallet signature. A key baked into a distributed app was
+    # never an identity boundary (docs/AUTH.md); the signature is. A client that
+    # still sends X-API-Key is simply not asked about it.
+    key_required = auth.enabled and not billing.require_identity
+    guard = [Depends(_auth_dependency(auth))] if key_required else []
+    if billing.require_identity:
+        log.info("shared API key not checked: signed identity is the gate")
+    elif not auth.enabled:
+        log.warning(
+            "Proxy auth is DISABLED (HVYM_API_KEY unset, signed identity not "
+            "enforced) -- anyone who reaches this proxy can spend GPU time."
+        )
     verifier = IdentityVerifier(window_s=billing.config.sign_window_s)
     if billing.require_payment:
         broken = billing.config.misconfiguration()
@@ -214,7 +222,7 @@ def create_app() -> FastAPI:
             await p.shutdown()
         billing.close()
 
-    app = FastAPI(title="hvym-img-tools proxy", version="0.4.0", lifespan=lifespan)
+    app = FastAPI(title="hvym-img-tools proxy", version="0.5.0", lifespan=lifespan)
     app.state.warm_pool = pool
 
     @app.get("/healthz", tags=["meta"])
@@ -224,7 +232,7 @@ def create_app() -> FastAPI:
         return {
             "status": "ok",
             "mode": "proxy",
-            "auth": auth.enabled,
+            "auth": key_required,
             "runpod_configured": bool(runpod_key and (endpoint_id or tool_endpoints)),
             "endpoint_id": endpoint_id or None,
             "tool_endpoints": sorted(tool_endpoints) or None,

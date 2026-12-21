@@ -13,6 +13,9 @@ zero; a small always-on proxy holds the RunPod key and authenticates Inkternity.
                                                         scale-to-zero when idle
 ```
 
+The diagram shows the shared-key gate. In production the gate is a signed wallet
+identity plus a paid window, and the key is not checked (AUTH.md, X402_BILLING.md).
+
 ## Why the proxy is not optional
 
 Calling RunPod Serverless directly means embedding a **RunPod API key** in the
@@ -256,7 +259,8 @@ either — same container name, same `127.0.0.1:8080`.
 
 The ordering is the safety: the new image is **pulled before anything is
 stopped**, so a failed or slow pull cannot leave the box with no proxy. After the
-swap the new container must answer `/healthz`, report `auth: true`, **and** reject
+swap the new container must answer `/healthz`, report a gate (`auth: true`, or
+`signed_identity: true` once the shared key is retired), **and** reject
 an unauthenticated request; if any of those fail it puts the previous image back
 by itself. `tests/update_proxy_test.sh` exercises all of that, rollbacks included.
 

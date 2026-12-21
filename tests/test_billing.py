@@ -615,6 +615,28 @@ def test_an_unsigned_request_is_401_once_identity_is_enforced(wired):
     assert "signed identity" in resp.json()["detail"]
 
 
+def test_the_shared_key_is_retired_once_identity_is_enforced(wired, wallet):
+    """A signed request needs no X-API-Key, and a key alone opens nothing."""
+    client, _, _ = wired(require_identity=True, require_payment=False)
+    del client.headers["X-API-Key"]
+    assert client.get("/healthz").json()["auth"] is False
+    signed = client.post(
+        "/warm", json={"tool": "reangle"},
+        headers=wallet.sign("POST", "/warm", "reangle", nonce="a" * 32),
+    )
+    assert signed.status_code == 200
+    key_only = client.post("/warm", json={"tool": "reangle"}, headers={"X-API-Key": GOOD_KEY})
+    assert key_only.status_code == 401
+    assert "signed identity" in key_only.json()["detail"]
+
+
+def test_the_shared_key_still_gates_while_identity_is_not_enforced(wired):
+    client, _, _ = wired(require_identity=False, require_payment=False)
+    del client.headers["X-API-Key"]
+    assert client.get("/healthz").json()["auth"] is True
+    assert client.post("/warm", json={"tool": "reangle"}).status_code == 401
+
+
 def test_an_unpaid_acquire_gets_the_x402_challenge(wired, wallet):
     """The §4.1 body shape, which is the contract the client parses."""
     client, _, _ = wired()

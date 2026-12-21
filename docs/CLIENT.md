@@ -32,6 +32,13 @@ A worker rejects a backbone it has no weights for rather than substituting one.
 Auth accepts either `X-API-Key: <key>` or `Authorization: Bearer <key>`. Keys are
 compared in constant time; minimum length 16.
 
+> **Against the production proxy the key is not the gate.** `img.hvym.link` enforces
+> a signed wallet identity and a paid window instead (see
+> [Paying for warm time](#paying-for-warm-time-x402)), and since proxy 0.5.0 it does
+> not check `X-API-Key` at all. Everywhere below that shows `X-API-Key`, read it as
+> "required only by a `core.server` pod, or a proxy with signed identity off".
+> Sending it to production is harmless.
+
 **Success** is `200` with the raw `.glb` as the body:
 
 | | |
@@ -209,9 +216,9 @@ uv run hvym-img-serve            # http://localhost:8000/docs
 
 ## Paying for warm time (x402)
 
-**Not on yet.** The proxy ships with both switches off, so nothing below changes
-today's behaviour — an unsigned, unpaid client keeps working exactly as it does
-now. It is documented here because the client half is what has to move first.
+**On in production.** `img.hvym.link` enforces both switches: an unsigned request
+is a `401` and an unpaid one a `402`. (A fresh install of the proxy still ships
+with both off.)
 Full spec: [X402_BILLING.md](X402_BILLING.md). The authoritative client-side
 decision doc is Inkternity's `AI_BILLING_INTEGRATION.md`.
 
@@ -235,8 +242,9 @@ follow from that, and each is a real client bug if ignored:
   re-sign, don't re-send.
 - **Keep the clock roughly right.** A machine 10 minutes off fails every call.
 
-`X-API-Key` still rides alongside and is still required. It is now a coarse
-bot-gate, not the identity — do not drop it.
+`X-API-Key` is no longer required once signed identity is enforced (proxy 0.5.0):
+the signature is the gate and a key alone opens nothing. A proxy older than 0.5.0,
+or one with signed identity off, still demands it.
 
 ### When there is no paid window: `402`
 
@@ -291,7 +299,7 @@ show a price without taking a `402` to find one.
 ## Checklist before wiring the UI
 
 - [ ] Timeout ≥ 300 s on the request
-- [ ] `X-API-Key` sent on every call; key read from config, never hardcoded
+- [ ] Every call signed (`X-Ink-Pubkey` / `X-Ink-Auth`); `X-API-Key` only if the server still asks for one, read from config, never hardcoded
 - [ ] Response handled as **binary**, errors parsed as JSON by status code
 - [ ] A "first call may take minutes" affordance in the UI
 - [ ] `401` and `503` surfaced as configuration problems, not transient failures

@@ -64,6 +64,12 @@ desktop client. The proxy mirrors the server's HTTP contract exactly, so client 
 identical either way. See [`docs/DEPLOY.md`](docs/DEPLOY.md) and
 [`docs/AUTH.md`](docs/AUTH.md).
 
+**Production is pay-to-play.** The proxy at `img.hvym.link` (0.5.0) enforces a signed
+wallet identity and a paid warm window on every `/warm` and `/tools/*` call, and no longer
+checks the shared `X-API-Key` — a client needs a funded Stellar wallet, not a secret from
+us. See [`docs/X402_BILLING.md`](docs/X402_BILLING.md). The `X-API-Key` in the quick start
+above is for a server you run yourself.
+
 ## Docs
 
 | | |
@@ -73,10 +79,10 @@ identical either way. See [`docs/DEPLOY.md`](docs/DEPLOY.md) and
 | [`docs/CLIENT.md`](docs/CLIENT.md) | **integrating a client** — request/response, status codes, timeouts |
 | [`docs/DEPLOY.md`](docs/DEPLOY.md) | images, serverless endpoint, proxy, cold start |
 | [`docs/WARMING.md`](docs/WARMING.md) | the demo warm switch vs. the product's client lease, and what warm costs |
-| [`docs/AUTH.md`](docs/AUTH.md) | API-key scheme, threat model, upgrade path |
-| [`docs/X402_BILLING.md`](docs/X402_BILLING.md) | **built, shipped off** — signed-identity auth + x402 pay-per-warm-window (the AUTH.md upgrade path, realised) |
+| [`docs/AUTH.md`](docs/AUTH.md) | the shared API key (retired on the live proxy, still the gate for a bare `core.server`), threat model |
+| [`docs/X402_BILLING.md`](docs/X402_BILLING.md) | **live** — signed wallet identity + x402 pay-per-warm-window; the only gate on the production proxy |
 | [`docs/tools/reangle.md`](docs/tools/reangle.md) | the reference tool |
-| [`docs/tools/tts.md`](docs/tools/tts.md) | **built, not deployed** — a line of dialog spoken by Chatterbox (voice cloning, 23 languages), for Keyternity |
+| [`docs/tools/tts.md`](docs/tools/tts.md) | **live** — a line of dialog spoken by Chatterbox (voice cloning, 23 languages), for Keyternity |
 | [`docs/tools/mesh.md`](docs/tools/mesh.md) | **design, greenlit** — sketch → untextured 3D reference to draw over |
 | [`docs/tools/hallucinate.md`](docs/tools/hallucinate.md) | superseded by `mesh.md`; kept as the record of why generative texturing was rejected |
 

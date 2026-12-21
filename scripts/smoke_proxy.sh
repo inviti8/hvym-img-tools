@@ -56,6 +56,7 @@ case "$health" in
 esac
 case "$health" in
   *'"auth":true'*) ok "auth enabled" ;;
+  *'"signed_identity":true'*) ok "signed identity is the gate (shared key retired)" ;;
   *) bad "auth is DISABLED -- anyone reaching this can spend GPU time" ;;
 esac
 

@@ -149,6 +149,7 @@ ok "healthz: $health"
 
 case "$health" in
   *'"auth":true'*) ok "auth still enabled" ;;
+  *'"signed_identity":true'*) ok "signed identity is the gate (shared key retired)" ;;
   *) warn "auth is DISABLED -- check HVYM_API_KEY in $ENV_FILE" ;;
 esac
 

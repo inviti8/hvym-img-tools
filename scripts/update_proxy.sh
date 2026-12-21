@@ -25,7 +25,7 @@
 # refund request, so the mount is not optional -- see docs/X402_BILLING.md.
 set -uo pipefail
 
-DEFAULT_TAG="0.4.0"
+DEFAULT_TAG="0.5.0"
 REGISTRY="ghcr.io/inviti8/hvym-img-proxy"
 NAME="hvym-img-proxy"
 CONF_DIR="/etc/hvym-img-tools"
@@ -192,8 +192,11 @@ rollback_now() { # $1 = why
 [ -n "$health" ] || rollback_now "the new image never became healthy"
 ok "healthz: $health"
 
+# Either gate will do: the shared key, or -- once HVYM_REQUIRE_SIGNED_IDENTITY is
+# on -- the wallet signature, which retires the key and reports "auth":false.
 case "$health" in
   *'"auth":true'*) ok "auth is enabled" ;;
+  *'"signed_identity":true'*) ok "signed identity is the gate (shared key retired)" ;;
   *) rollback_now "auth is DISABLED on the new image -- refusing to leave it running" ;;
 esac
 case "$health" in

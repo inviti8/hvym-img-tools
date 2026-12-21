@@ -4,6 +4,12 @@ The server runs inference on a GPU that **bills per second**. An open endpoint i
 just a data-exposure question, it is a *spend* question: anyone who finds the URL can run
 up the bill. This is the minimum viable gate for the Inkternity demo.
 
+> **Retired when signed identity is enforced.** With `HVYM_REQUIRE_SIGNED_IDENTITY` on, the
+> proxy no longer checks the shared key: every `/tools/*` and `/warm` request must carry a valid
+> wallet signature instead (docs/X402_BILLING.md), and `GET /healthz` reports `"auth": false`.
+> A client that still sends `X-API-Key` is not asked about it. The rest of this page describes
+> the key as it applies while signed identity is off.
+
 ## What this is, and what it is not
 
 A **shared API key**, checked in constant time, on every `/tools/*` route.
@@ -107,7 +113,9 @@ boundary. Until then, be honest in any threat modelling that it is the former.
 **Steps 2 and 4 are now built** — see [X402_BILLING.md](X402_BILLING.md). Identity
 is a per-request ed25519 signature from the artist's own wallet, and requests are
 bound to method/path/tool/time/nonce, so replay is closed. Both are behind flags
-and default off, which means **the paragraph above still describes production
-today**: until `HVYM_REQUIRE_SIGNED_IDENTITY` is flipped, `X-API-Key` remains the
-only thing in the way, with all the limits described here. Step 3 (this proxy) is
-already deployed.
+that default off, but **production has them on**: the proxy at `img.hvym.link`
+enforces signed identity and payment, and from 0.5.0 does not check `X-API-Key`
+at all in that mode. This page therefore describes a bare `core.server`, and a
+proxy run with `HVYM_REQUIRE_SIGNED_IDENTITY` off. Keep `HVYM_API_KEY` set on the
+proxy anyway: if that flag is ever turned off, the key is what stops the proxy
+being open. Step 3 (this proxy) is already deployed.
