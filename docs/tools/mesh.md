@@ -1,11 +1,12 @@
 # mesh — sketch to an untextured 3D reference
 
-**Status (2026-12-21).** The live endpoint `km99b7mrj2f85r` still runs
-`ghcr.io/inviti8/hvym-img-mesh:0.4.0` (TRELLIS v1, mesh 0.4.0). Mesh **0.5.0** —
-TRELLIS.2 and the `detail` option — is built as `0.5.0-rc3` and verified on a
-throwaway serverless endpoint, **not yet switched live**. §2, §3b and §4b
-describe 0.5.0; the other sections are the v1 record and say so where it
-matters. Sources: [`../benchmark/paint3d/FINDINGS.md`](../benchmark/paint3d/FINDINGS.md)
+**Status (2026-12-22): LIVE on TRELLIS.2.** Endpoint `km99b7mrj2f85r` runs
+`ghcr.io/inviti8/hvym-img-mesh:0.5.0-rc3` (mesh 0.5.0, reangle 0.4.0) on a
+4090 + A100 80 GB pool. Checked with nine jobs straight against the endpoint
+after the switch (`../benchmark/model_survey/backbone/live_switch_runs.json`);
+no paid request has been sent through the proxy since. Rollback is the image
+tag `0.4.0`. §2, §3b and §4b describe 0.5.0; the other sections are the v1
+record. Sources: [`../benchmark/paint3d/FINDINGS.md`](../benchmark/paint3d/FINDINGS.md)
 for v1, [`../benchmark/model_survey/README.md`](../benchmark/model_survey/README.md)
 for TRELLIS.2.
 

@@ -83,7 +83,7 @@ above is for a server you run yourself.
 | [`docs/X402_BILLING.md`](docs/X402_BILLING.md) | **live** — signed wallet identity + x402 pay-per-warm-window; the only gate on the production proxy |
 | [`docs/tools/reangle.md`](docs/tools/reangle.md) | the reference tool |
 | [`docs/tools/tts.md`](docs/tools/tts.md) | **live** — a line of dialog spoken by Chatterbox (voice cloning, 23 languages), for Keyternity |
-| [`docs/tools/mesh.md`](docs/tools/mesh.md) | **live** on TRELLIS v1; 0.5.0 (TRELLIS.2, `detail` levels) built, not yet switched — sketch → 3D reference to draw over |
+| [`docs/tools/mesh.md`](docs/tools/mesh.md) | **live** on TRELLIS.2 with `detail` levels — sketch → 3D reference to draw over |
 | [`docs/tools/hallucinate.md`](docs/tools/hallucinate.md) | superseded by `mesh.md`; kept as the record of why generative texturing was rejected |
 
 Reangle's authoritative pipeline spec lives in the client repo:

@@ -1,0 +1,177 @@
+{
+ "L4": {
+  "gpu": [
+   "NVIDIA L4"
+  ],
+  "skipped": null,
+  "jobs": [
+   {
+    "job": "cold_standard",
+    "status": "COMPLETED",
+    "wall_s": 660.3,
+    "delay_s": 584.3,
+    "exec_s": 70.7,
+    "bytes": 359880
+   },
+   {
+    "job": "standard",
+    "status": "COMPLETED",
+    "wall_s": 18.1,
+    "delay_s": 0.1,
+    "exec_s": 12.3,
+    "bytes": 358596
+   },
+   {
+    "job": "high_first",
+    "status": "COMPLETED",
+    "wall_s": 61.2,
+    "delay_s": 0.1,
+    "exec_s": 56.6,
+    "bytes": 1753308
+   },
+   {
+    "job": "high",
+    "status": "COMPLETED",
+    "wall_s": 32.6,
+    "delay_s": 0.2,
+    "exec_s": 26.4,
+    "bytes": 1753228
+   },
+   {
+    "job": "ultra_first",
+    "status": "COMPLETED",
+    "wall_s": 98.9,
+    "delay_s": 0.1,
+    "exec_s": 91.3,
+    "bytes": 3486508
+   },
+   {
+    "job": "ultra",
+    "status": "COMPLETED",
+    "wall_s": 72.0,
+    "delay_s": 0.1,
+    "exec_s": 63.1,
+    "bytes": 3587032
+   },
+   {
+    "job": "standard_after",
+    "status": "COMPLETED",
+    "wall_s": 18.3,
+    "delay_s": 0.2,
+    "exec_s": 12.3,
+    "bytes": 359592
+   },
+   {
+    "job": "high_color",
+    "status": "COMPLETED",
+    "wall_s": 62.5,
+    "delay_s": 0.2,
+    "exec_s": 56.0,
+    "bytes": 7432040
+   },
+   {
+    "job": "reangle",
+    "status": "COMPLETED",
+    "wall_s": 27.8,
+    "delay_s": 0.2,
+    "exec_s": 19.1,
+    "bytes": 1458168
+   }
+  ]
+ },
+ "A5000_3090": {
+  "gpu": [],
+  "skipped": "no worker after 1803 s (workers={'idle': 0, 'initializing': 0, 'ready': 0, 'running': 0, 'throttled': 0, 'unhealthy': 0})",
+  "jobs": []
+ },
+ "AMPERE_48": {
+  "gpu": [],
+  "skipped": "no worker after 600 s (workers={'idle': 0, 'initializing': 0, 'ready': 0, 'running': 0, 'throttled': 0, 'unhealthy': 0})",
+  "jobs": []
+ },
+ "ADA_48_PRO": {
+  "gpu": [],
+  "skipped": "no worker after 604 s (workers={'idle': 0, 'initializing': 0, 'ready': 0, 'running': 0, 'throttled': 0, 'unhealthy': 0})",
+  "jobs": []
+ },
+ "AMPERE_80": {
+  "gpu": [
+   "NVIDIA A100 80GB PCIe"
+  ],
+  "skipped": null,
+  "jobs": [
+   {
+    "job": "cold_standard",
+    "status": "COMPLETED",
+    "wall_s": 573.5,
+    "delay_s": 438.4,
+    "exec_s": 130.4,
+    "bytes": 358908
+   },
+   {
+    "job": "standard",
+    "status": "COMPLETED",
+    "wall_s": 13.3,
+    "delay_s": 0.1,
+    "exec_s": 7.2,
+    "bytes": 358428
+   },
+   {
+    "job": "high_first",
+    "status": "COMPLETED",
+    "wall_s": 85.8,
+    "delay_s": 0.2,
+    "exec_s": 80.9,
+    "bytes": 1767184
+   },
+   {
+    "job": "high",
+    "status": "COMPLETED",
+    "wall_s": 18.2,
+    "delay_s": 0.1,
+    "exec_s": 13.2,
+    "bytes": 1743388
+   },
+   {
+    "job": "ultra_first",
+    "status": "COMPLETED",
+    "wall_s": 94.3,
+    "delay_s": 0.2,
+    "exec_s": 87.9,
+    "bytes": 3437752
+   },
+   {
+    "job": "ultra",
+    "status": "COMPLETED",
+    "wall_s": 46.8,
+    "delay_s": 0.1,
+    "exec_s": 40.0,
+    "bytes": 3394524
+   },
+   {
+    "job": "standard_after",
+    "status": "COMPLETED",
+    "wall_s": 13.2,
+    "delay_s": 0.1,
+    "exec_s": 6.8,
+    "bytes": 359820
+   },
+   {
+    "job": "high_color",
+    "status": "COMPLETED",
+    "wall_s": 47.2,
+    "delay_s": 0.2,
+    "exec_s": 38.0,
+    "bytes": 7651436
+   },
+   {
+    "job": "reangle",
+    "status": "COMPLETED",
+    "wall_s": 18.6,
+    "delay_s": 0.2,
+    "exec_s": 9.7,
+    "bytes": 1459840
+   }
+  ]
+ }
+}
