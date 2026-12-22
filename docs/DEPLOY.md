@@ -36,7 +36,7 @@ and a revocation lever, not an identity boundary.
 
 | Image | Role | Contents |
 |---|---|---|
-| `docker/Dockerfile.mesh` | GPU worker — **`mesh` + `reangle`** | torch 2.4.1/cu124, TRELLIS, kaolin/spconv, isnet, **weights baked in** |
+| `docker/Dockerfile.mesh` | GPU worker — **`mesh` + `reangle`** | torch 2.6.0/cu124, TRELLIS.2 (CuMesh/FlexGEMM/o-voxel compiled in a build stage), isnet, **weights baked in except gated DINOv3 — the endpoint needs `HF_TOKEN`** |
 | `docker/Dockerfile` | GPU worker — `reangle` on TripoSR, the **rollback target** | torch 2.8/cu128, TripoSR, torchmcubes, isnet |
 | `docker/Dockerfile.tts` | GPU worker — **`tts`** | torch 2.6.0/cu124, Chatterbox 0.1.7 (English + multilingual), **weights baked in**, offline at run time |
 | `docker/Dockerfile.proxy` | proxy | fastapi + httpx only — no torch, no CUDA |
@@ -118,7 +118,7 @@ The build says nothing, so getting this wrong looks like a working deploy.
 
 | Image | Built for | GPU pools it may be given | Verified |
 |---|---|---|---|
-| `hvym-img-mesh` (**mesh + reangle**) | torch 2.4.1/cu124 + kaolin/spconv wheels, max **sm_90** | `ADA_24`, `AMPERE_24`, `AMPERE_80` | 4090 yes; A100 placement only |
+| `hvym-img-mesh` (**mesh + reangle**) | torch 2.6.0/cu124, max **sm_90**, **24 GB minimum** (18.4 GB peak) | `ADA_24`, `AMPERE_24`, `AMPERE_80` | 4090 yes; A100 placement only |
 | `hvym-img-tts` (**tts**) | torch 2.6.0/cu124, max **sm_90** | `ADA_24`, `AMPERE_24`, `AMPERE_16` | not yet deployed (docs/tools/tts.md §5) |
 | `hvym-img-tools` (reangle on TripoSR) | `8.0;8.6;8.9;9.0;12.0+PTX` (torch 2.8/cu128) | `ADA_24`, `AMPERE_24`, `ADA_32_PRO`, `AMPERE_80`, `BLACKWELL_96`, `HOPPER_141` | **yes** — a job pinned to `ADA_32_PRO` ran on an RTX 5090 (sm_120), 45.5 s, HTTP 200 |
 
@@ -233,6 +233,18 @@ while the asset is USDC). That is deliberate: a `402` challenge naming no payee
 is one nobody can satisfy, and it would read to the artist as a client bug.
 `/healthz` reports both as booleans (`signed_identity`, `payment`) so you can see
 which half is live without reading the env file. Full knob list: X402_BILLING.md §5.
+
+### RunPod's management API is v2
+
+`scripts/deploy_runpod.py` and `scripts/warm.py` speak REST **v2**
+(`api.runpod.io/v2`). v1 (`rest.runpod.io`) was retired and no longer resolves.
+The job API the proxy calls (`api.runpod.ai/v2/{id}/run|runsync|status|health`)
+is a different host and did not change.
+
+**`workers.max = 0` pauses an endpoint.** RunPod then refuses every job with
+`409 ENDPOINT_PAUSED` while the proxy stays healthy and keeps quoting a price —
+all three endpoints were found in that state on 2026-12-20. `warm.py status`
+now says so.
 
 ### Updating
 

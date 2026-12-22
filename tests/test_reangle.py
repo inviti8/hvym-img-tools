@@ -110,7 +110,7 @@ def test_tool_contract_is_registered():
     # 0.3.0 defaults to TRELLIS. TripoSR stays *declared* (so it remains a
     # rollback lever) but is not warmed, because an image may carry only one.
     assert set(tool_cls().models_needed()) == {"isnet", "trellis"}
-    assert set(tool_cls().model_loaders()) == {"isnet", "trellis", "triposr"}
+    assert set(tool_cls().model_loaders()) == {"isnet", "trellis", "trellis2", "triposr"}
 
 
 def test_texture_size_is_exposed_and_defaults_to_2048():
@@ -323,7 +323,15 @@ def test_version_bumped_so_triposr_results_are_not_served_for_trellis():
     0.2.0 would answer requests that now mean a different backbone entirely."""
     from hvym_img_tools.tools.reangle.tool import ReangleTool
 
-    assert ReangleTool.version == "0.3.0"
+    assert ReangleTool.version not in ("0.1.0", "0.2.0")
+
+
+def test_version_bumped_for_the_yaw_search():
+    """0.4.0 turns the delivered mesh to face the way the drawing does. A cached
+    0.3.0 result is a different mesh for any drawing not made square-on."""
+    from hvym_img_tools.tools.reangle.tool import ReangleTool
+
+    assert ReangleTool.version == "0.4.0"
 
 
 def test_backbone_and_new_knobs_change_the_cache_key():

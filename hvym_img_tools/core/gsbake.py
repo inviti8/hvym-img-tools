@@ -50,6 +50,14 @@ class GaussianCloud:
     xyz: np.ndarray          # (N, 3) world positions
     features_dc: np.ndarray  # (N, 3) degree-0 SH coefficients
     opacity: np.ndarray      # (N,)   post-sigmoid, in [0, 1]
+    #: True when `features_dc` already holds RGB in [0, 1] rather than SH
+    #: coefficients. TRELLIS.2 decodes colour onto a voxel grid as plain RGB;
+    #: running the SH conversion over it would wash every colour toward grey.
+    is_rgb: bool = False
+    #: Distance between neighbouring samples when the cloud is a regular grid,
+    #: else None. A field finer than this has more empty cells than full ones,
+    #: so lookups fall through to a level *coarser* than the data.
+    spacing: float | None = None
 
     def __len__(self) -> int:
         return len(self.xyz)
@@ -57,8 +65,16 @@ class GaussianCloud:
     def extent(self) -> np.ndarray:
         return self.xyz.max(0) - self.xyz.min(0)
 
-    def field(self, *, apply_sh: bool = True, **kwargs) -> "ColorField":
+    def native_resolution(self) -> int | None:
+        """Cells across the longest axis at one sample per cell, if gridded."""
+        if not self.spacing:
+            return None
+        return int(np.ceil(float(self.extent().max()) / self.spacing)) + 1
+
+    def field(self, *, apply_sh: bool | None = None, **kwargs) -> "ColorField":
         """Opacity-weighted colour field over this cloud."""
+        if apply_sh is None:
+            apply_sh = not self.is_rgb
         return ColorField(self.xyz, gaussian_rgb(self.features_dc, apply_sh=apply_sh),
                           self.opacity, **kwargs)
 
@@ -84,6 +100,10 @@ class GaussianCloud:
             "features_dc": np.asarray(self.features_dc, np.float16),
             "opacity": np.asarray(self.opacity, np.float16),
         }
+        if self.is_rgb:
+            arrays["is_rgb"] = np.asarray(True)
+        if self.spacing:
+            arrays["spacing"] = np.asarray(self.spacing, np.float32)
         if vertices is not None:
             arrays["vertices"] = np.asarray(vertices, np.float32)
         if faces is not None:
@@ -101,7 +121,9 @@ class GaussianCloud:
         z = np.load(_io.BytesIO(data))
         cloud = cls(xyz=z["xyz"].astype(np.float64),
                     features_dc=z["features_dc"].astype(np.float32),
-                    opacity=z["opacity"].astype(np.float32))
+                    opacity=z["opacity"].astype(np.float32),
+                    is_rgb=bool(z["is_rgb"]) if "is_rgb" in z else False,
+                    spacing=float(z["spacing"]) if "spacing" in z else None)
         verts = z["vertices"].astype(np.float64) if "vertices" in z else None
         faces = z["faces"] if "faces" in z else None
         return cloud, verts, faces

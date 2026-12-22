@@ -1,0 +1,84 @@
+{
+ "model": "TRELLIS.2-4B",
+ "mode": "low_vram=False",
+ "runs": [
+  {
+   "image": "chair",
+   "pipeline_type": "512",
+   "gen_s": 8.22,
+   "peak_alloc_gb": 18.35,
+   "peak_reserved_gb": 18.8,
+   "raw_faces": 3375886,
+   "export_s": 8.16,
+   "export_peak_gb": 17.27,
+   "glb_mb": 1.6
+  },
+  {
+   "image": "rock",
+   "pipeline_type": "512",
+   "gen_s": 10.4,
+   "peak_alloc_gb": 19.02,
+   "peak_reserved_gb": 19.68,
+   "raw_faces": 6118168,
+   "export_s": 11.01,
+   "export_peak_gb": 19.67,
+   "glb_mb": 1.54
+  },
+  {
+   "image": "char",
+   "pipeline_type": "512",
+   "gen_s": 7.88,
+   "peak_alloc_gb": 18.35,
+   "peak_reserved_gb": 18.8,
+   "raw_faces": 997898,
+   "export_s": 5.43,
+   "export_peak_gb": 16.54,
+   "glb_mb": 1.47
+  },
+  {
+   "image": "alice",
+   "pipeline_type": "512",
+   "gen_s": 6.76,
+   "peak_alloc_gb": 16.42,
+   "peak_reserved_gb": 16.69,
+   "raw_faces": 943390,
+   "export_s": 5.34,
+   "export_peak_gb": 16.53,
+   "glb_mb": 1.43
+  },
+  {
+   "image": "chair",
+   "pipeline_type": "1024_cascade",
+   "error": "RuntimeError('[CuMesh] CUDA error:\\n    File:       /tmp/extensions/CuMesh/src/utils.h\\n    Line:       43\\n    Error code: 2\\n    Error text: out of memory\\n')"
+  },
+  {
+   "image": "rock",
+   "pipeline_type": "1024_cascade",
+   "error": "RuntimeError('CUDA error: out of memory\\nCUDA kernel errors might be asynchronously reported at some other API call, so the stacktrace below might be incorrect.\\nFor debugging consider passing CUDA_LAUNCH_BLOCKING=1\\nCompile with `TORCH_USE_CUDA_DSA` to enable device-side assertions.\\n')"
+  },
+  {
+   "image": "char",
+   "pipeline_type": "1024_cascade",
+   "gen_s": 10.26,
+   "peak_alloc_gb": 18.35,
+   "peak_reserved_gb": 18.75,
+   "raw_faces": 3263438,
+   "export_s": 9.17,
+   "export_peak_gb": 17.8,
+   "glb_mb": 1.53
+  },
+  {
+   "image": "alice",
+   "pipeline_type": "1024_cascade",
+   "gen_s": 10.25,
+   "peak_alloc_gb": 17.54,
+   "peak_reserved_gb": 18.43,
+   "raw_faces": 3764350,
+   "export_s": 8.18,
+   "export_peak_gb": 17.63,
+   "glb_mb": 1.6
+  }
+ ],
+ "load_cached_s": 200.48,
+ "load_vram_gb": 16.06
+}

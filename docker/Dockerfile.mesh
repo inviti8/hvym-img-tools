@@ -1,156 +1,153 @@
-# hvym-img-tools TRELLIS worker -- serves BOTH `mesh` and `reangle`.
+# hvym-img-tools TRELLIS.2 worker -- serves BOTH `mesh` and `reangle`.
 #
-# It began as the mesh-only image. As of reangle 0.3.0 TRELLIS is also reangle's
-# default backbone, so the two tools share one worker and one warm TRELLIS
-# pipeline -- the convergence docs/tools/mesh.md §5 predicted. The image keeps
-# the `hvym-img-mesh` name so the GHCR package and endpoint wiring stay put; the
-# name is now narrower than what the image does.
+# As of image 0.5.0 this carries TRELLIS.2 instead of TRELLIS v1, and both tools
+# default to it. They move together on purpose: one image, one warm pipeline.
+# Rolling back is re-pointing the endpoint at `hvym-img-mesh:0.4.0`, the last v1
+# image; the v1 recipe is this file's history.
 #
-# **TripoSR is deliberately NOT here.** Rolling reangle back is done by routing
-# the tool at the old endpoint (`set_tool_endpoint.sh --remove reangle`), which
-# needs no rebuild and also restores the wider GPU pool this image cannot use.
-# The per-request `backbone=triposr` lever only works on an image carrying both.
+# What is deliberately absent:
+#   - nvdiffrast (NVIDIA research-only licence). o-voxel imports it through
+#     `postprocess` at package import; that one line is deleted below and a
+#     build assertion proves the package is not installed.
+#   - briaai/RMBG-2.0 (gated, CC BY-NC). backbones/trellis2.py substitutes the
+#     MIT BiRefNet, which is baked here.
+#   - DINOv3 weights. They are required at run time but gated under Meta's own
+#     licence, and this image is public. The worker fetches them on first load,
+#     so **the endpoint must set HF_TOKEN** for an account that accepted it.
 #
-# **This image tops out at sm_90 -- never give its endpoint a Blackwell pool**
-# (ADA_32_PRO, BLACKWELL_96, BLACKWELL_180). The reangle image was widened to
-# 12.0+PTX and verified on an RTX 5090; this one cannot follow, because the
-# wheels below are built per (torch, CUDA) pair. See docs/DEPLOY.md.
+# **Tops out at sm_90 -- never give its endpoint a Blackwell pool.** torch
+# 2.6.0+cu124 is the combination verified end to end on an RTX 4090
+# (docs/benchmark/model_survey/README.md). It needs a 24 GB card: 18.4 GB peak.
 #
-# **Torch is pinned to 2.4.1+cu124, deliberately older than the reangle image's
-# 2.8/cu128.** kaolin, xformers and spconv all ship wheels per (torch, CUDA)
-# pair, and 2.4.1+cu124 is the combination the TRELLIS evaluation actually
-# verified end to end. Moving it is a re-validation, not a version bump.
-#
-# No compile stage: every dependency here has a prebuilt wheel, and nvdiffrast
-# -- the one thing that would need nvcc -- is NOT required, because it is only
-# used for rendering and we only extract meshes.
-#
-# Licensing: MIT end to end. TRELLIS is MIT for code and weights; there is no
-# Stable Diffusion here, which is the whole reason this tool is untextured
-# (docs/tools/hallucinate.md records that decision).
-FROM python:3.11-slim-bookworm AS runtime
+# Two stages, because CuMesh, FlexGEMM and o-voxel compile CUDA code and need
+# nvcc, which a 7 GB devel image carries and the runtime should not.
 
-ARG TORCH_VERSION=2.4.1
+ARG TORCH_VERSION=2.6.0
+ARG TORCHVISION_VERSION=0.21.0
 ARG TORCH_INDEX=https://download.pytorch.org/whl/cu124
+ARG TRELLIS2_REF=main
+
+# --------------------------------------------------------------------------- #
+FROM nvidia/cuda:12.4.1-devel-ubuntu22.04 AS build
+ARG TORCH_VERSION
+ARG TORCHVISION_VERSION
+ARG TORCH_INDEX
+ARG TRELLIS2_REF
+
+ENV DEBIAN_FRONTEND=noninteractive PIP_NO_CACHE_DIR=1 \
+    PIP_RESUME_RETRIES=20 PIP_RETRIES=10 PIP_DEFAULT_TIMEOUT=120 \
+    CUDA_HOME=/usr/local/cuda \
+    TORCH_CUDA_ARCH_LIST="8.0;8.6;8.9;9.0"
+# ^ A runner has no GPU, and torch's extension builder otherwise asks the
+#   (absent) card what to compile for and dies with an IndexError. Ampere
+#   (8.0, 8.6), Ada (8.9), Hopper (9.0): the pools this image is allowed on.
+
+RUN apt-get update && apt-get install -y --no-install-recommends \
+        git curl ca-certificates build-essential cmake ninja-build libjpeg-dev \
+    && rm -rf /var/lib/apt/lists/*
+
+# Python 3.11 to match the runtime stage: the wheels built here are cp311.
+COPY --from=ghcr.io/astral-sh/uv:latest /uv /usr/local/bin/uv
+RUN uv venv --seed --python 3.11 /venv
+ENV PATH=/venv/bin:$PATH
+
+RUN pip install "torch==${TORCH_VERSION}" "torchvision==${TORCHVISION_VERSION}" --index-url ${TORCH_INDEX} \
+    && pip install wheel setuptools ninja numpy
+
+RUN git clone --depth 1 --recursive --shallow-submodules --branch ${TRELLIS2_REF} \
+        https://github.com/microsoft/TRELLIS.2.git /src/TRELLIS.2 \
+    && git clone --depth 1 --recursive --shallow-submodules \
+        https://github.com/JeffreyXiang/CuMesh.git /src/CuMesh \
+    && git clone --depth 1 --recursive --shallow-submodules \
+        https://github.com/JeffreyXiang/FlexGEMM.git /src/FlexGEMM
+
+# The one line that drags nvdiffrast in. Fail loudly if upstream reshapes it,
+# rather than shipping an image that dies on `import o_voxel`.
+RUN sed -i '/^ *postprocess, *\r\?$/d' /src/TRELLIS.2/o-voxel/o_voxel/__init__.py \
+    && ! grep -n "postprocess" /src/TRELLIS.2/o-voxel/o_voxel/__init__.py
+
+# flash-attn first: it is quick (its setup fetches a prebuilt wheel when one
+# matches) and its setup.py imports psutil and packaging, so a mistake here
+# fails in seconds rather than after 24 minutes of compiling the other three.
+RUN mkdir /wheels \
+    && pip install psutil packaging \
+    && pip wheel --no-deps --no-build-isolation -w /wheels flash-attn==2.7.3
+RUN pip wheel --no-deps --no-build-isolation -w /wheels /src/CuMesh \
+    && pip wheel --no-deps --no-build-isolation -w /wheels /src/FlexGEMM \
+    && pip wheel --no-deps --no-build-isolation -w /wheels /src/TRELLIS.2/o-voxel \
+    && ls -la /wheels
+
+# --------------------------------------------------------------------------- #
+FROM python:3.11-slim-bookworm AS runtime
+ARG TORCH_VERSION
+ARG TORCHVISION_VERSION
+ARG TORCH_INDEX
 
 ENV PYTHONUNBUFFERED=1 \
     PYTHONDONTWRITEBYTECODE=1 \
     PIP_NO_CACHE_DIR=1 \
+    PIP_RESUME_RETRIES=20 PIP_RETRIES=10 PIP_DEFAULT_TIMEOUT=120 \
     HF_HOME=/opt/models/hf \
     TORCH_HOME=/opt/models/torch \
-    TRELLIS_PATH=/opt/TRELLIS \
+    TRELLIS2_PATH=/opt/TRELLIS.2 \
     ISNET_PATH=/opt/models/isnet_dis.onnx \
     HVYM_CACHE_DIR=/cache \
     HVYM_WORKSPACE_DIR=/tmp/hvym \
     HVYM_MODELS_DIR=/opt/models \
-    PYTHONPATH=/app \
-    ATTN_BACKEND=xformers \
-    SPCONV_ALGO=native
+    HVYM_MESH_BACKBONE=trellis2 \
+    HVYM_REANGLE_BACKBONE=trellis2 \
+    OPENCV_IO_ENABLE_OPENEXR=1 \
+    PYTHONPATH=/app
 
 RUN apt-get update && apt-get install -y --no-install-recommends \
-        git curl ca-certificates libgl1 libglib2.0-0 \
+        git curl ca-certificates libgl1 libglib2.0-0 libgomp1 libjpeg62-turbo \
+        gcc libc6-dev \
     && rm -rf /var/lib/apt/lists/*
+# ^ gcc is a RUN-time dependency, not a build leftover: Triton compiles a small
+#   launcher for each FlexGEMM kernel on first use. Without it the first job on
+#   a worker fails with "Failed to find C compiler" (seen on 0.5.0-rc1).
 
-# `blinker` is distutils-installed in some bases and blocks any pip that tries
-# to replace it. Cheap to pre-empt; expensive to debug.
 RUN pip install --upgrade pip && pip install --ignore-installed blinker
 
-# A pip CONSTRAINTS file, not merely an install pin. kaolin's cython extensions
-# are built against the numpy 1 ABI, and a later `pip install` of transformers
-# or scipy will happily resolve numpy 2 back in -- which is exactly what broke
-# the first build of this image (numpy 2.4.6 reached the assertion below).
-# A constraint applies to every transitive resolution, so it cannot be undone.
-RUN printf 'numpy<2\n' > /etc/pip-constraints.txt
-ENV PIP_CONSTRAINT=/etc/pip-constraints.txt
+RUN pip install "torch==${TORCH_VERSION}" "torchvision==${TORCHVISION_VERSION}" --index-url ${TORCH_INDEX}
 
-# This image pulls ~3GB of wheels, several of them hundreds of MB from
-# download.pytorch.org, and a single interrupted transfer fails the whole layer
-# after pip exhausts its default 5 resume attempts -- observed twice in a row on
-# cudnn (665MB) and cublas (363MB). Set as PIP_* env vars rather than flags on
-# one RUN so every pip call in the build inherits them, including the ones that
-# pull kaolin and xformers.
-ENV PIP_RESUME_RETRIES=20 \
-    PIP_RETRIES=10 \
-    PIP_DEFAULT_TIMEOUT=120
-
-RUN pip install "torch==${TORCH_VERSION}" torchvision --index-url ${TORCH_INDEX}
-
-# --- TRELLIS's dependencies ------------------------------------------------
-# Its own setup.sh fails SILENTLY on several of these, which is why they are
-# installed explicitly and asserted below (docs/tools/mesh.md §4).
-#
-# numpy<2 is load-bearing: kaolin's cython extensions are built against the
-# numpy 1 ABI and raise "numpy.dtype size changed" at import under numpy 2.
-RUN pip install "numpy<2" \
-    && pip install kaolin==0.17.0 \
-        -f https://nvidia-kaolin.s3.us-east-2.amazonaws.com/torch-2.4.0_cu124.html \
-    && pip install "xformers==0.0.28.post1" --index-url ${TORCH_INDEX} \
-    && pip install spconv-cu124 \
-    && pip install \
-        "transformers>=4.36,<5" "huggingface_hub" safetensors accelerate \
-        einops omegaconf trimesh xatlas "fast-simplification>=0.1.7" \
-        fastapi "uvicorn[standard]" python-multipart pydantic httpx \
-        runpod
-
-# TRELLIS's own `--basic` set, installed in full rather than discovered one
-# failed build at a time. Its setup.sh fails silently, so the first attempt
-# missed easydict and died three layers into an import chain.
-#
-# rembg needs an onnxruntime, and which one matters now that this image also
-# serves `reangle`, whose isnet matte runs on it. The CPU build goes in here with
-# the rest of TRELLIS's set and is replaced below -- ordering, not preference.
+# Pinned to what the verified run had installed
+# (docs/benchmark/model_survey/trellis2/pip_freeze.txt). transformers 5.x is
+# load-bearing in an odd way: the backbone carries the shim that makes it work.
 RUN pip install \
-        pillow imageio imageio-ffmpeg tqdm easydict opencv-python-headless \
-        scipy rembg onnxruntime open3d pyvista pymeshfix igraph \
+        "numpy==2.2.6" "transformers==5.20.2" "huggingface_hub==2.8.0" \
+        "safetensors==0.8.0" "accelerate==1.15.0" "timm==1.0.32" "kornia==0.8.2" \
+        "scipy==1.15.3" "trimesh==5.2.5" "pillow==12.3.0" \
+        "opencv-python-headless==5.1.0.95" einops easydict tqdm imageio \
+        imageio-ffmpeg pandas lpips zstandard \
+        xatlas "fast-simplification>=0.1.7" \
+        fastapi "uvicorn[standard]" python-multipart pydantic httpx runpod \
     && pip install "git+https://github.com/EasternJournalist/utils3d.git@9a4eb15e4021b67b12c460c7057d642626897ec8"
 
-# Cheap check before spending minutes downloading weights: did the pin hold?
-RUN python -c "\
-import numpy; \
-assert numpy.__version__.startswith('1.'), \
-  'numpy drifted to %s despite PIP_CONSTRAINT' % numpy.__version__; \
-print('ok: numpy pinned at', numpy.__version__)"
+COPY --from=build /wheels /tmp/wheels
+RUN pip install --no-deps /tmp/wheels/*.whl && rm -rf /tmp/wheels
 
-# --- TRELLIS source --------------------------------------------------------
-ARG TRELLIS_REF=main
-# --recurse-submodules is REQUIRED, unlike the TripoSR clone this was patterned
-# on: flexicubes (the mesh extractor) is a submodule, and without it the import
-# dies at `trellis.representations.mesh.flexicubes.flexicubes`.
-RUN git clone --depth 1 --shallow-submodules --recurse-submodules \
-        --branch ${TRELLIS_REF} \
-        https://github.com/microsoft/TRELLIS.git ${TRELLIS_PATH} \
-    && find ${TRELLIS_PATH} -name .git -maxdepth 3 -exec rm -rf {} + \
-    && test -f ${TRELLIS_PATH}/trellis/representations/mesh/flexicubes/flexicubes.py \
-       || (echo "flexicubes submodule missing after clone" && exit 1)
+COPY --from=build /src/TRELLIS.2 /opt/TRELLIS.2
+RUN rm -rf /opt/TRELLIS.2/.git /opt/TRELLIS.2/assets /opt/TRELLIS.2/o-voxel
 
-# Prove TRELLIS imports BEFORE downloading several GB of weights. Its
-# dependency chain is long and fails one module at a time; discovering that
-# after the download turns each iteration into a ~15 minute round trip.
-RUN python -c "\
-import sys, os; sys.path.insert(0, os.environ['TRELLIS_PATH']); \
-from trellis.pipelines import TrellisImageTo3DPipeline; \
-print('ok: TRELLIS imports (pre-weights)')"
+# The extensions link against CUDA libraries that torch's wheels carry. torch
+# preloads them, but nothing guarantees an extension is imported after torch.
+ENV LD_LIBRARY_PATH=/usr/local/lib/python3.11/site-packages/nvidia/cuda_runtime/lib:/usr/local/lib/python3.11/site-packages/nvidia/cusparse/lib:/usr/local/lib/python3.11/site-packages/nvidia/cublas/lib:/usr/local/lib/python3.11/site-packages/nvidia/nvjitlink/lib
+
+# Prove the stack is installed BEFORE downloading 16 GB of weights, and that the
+# research-licensed rasteriser is neither installed nor reachable.
+COPY docker/check_trellis2_imports.py /tmp/check_trellis2_imports.py
+RUN python /tmp/check_trellis2_imports.py
 
 # --- weights, baked in for a fast cold start -------------------------------
-# TRELLIS also pulls DINOv2 through torch.hub at first use; baking it here stops
-# a cold worker downloading it before serving its first job.
-# Fetched through a retrying helper rather than inline: HuggingFace rate-limits
-# unauthenticated traffic and CI runners share IPs, so an anonymous build can
-# fail with a 429 through no fault of its own. HF_TOKEN, when supplied as a
-# build secret, raises the limit; without one the retries usually suffice.
-COPY docker/fetch_weights.py /tmp/fetch_weights.py
+COPY docker/fetch_trellis2.py /tmp/fetch_trellis2.py
 RUN --mount=type=secret,id=hf_token,required=false \
     HF_TOKEN="$(cat /run/secrets/hf_token 2>/dev/null || true)" \
-    python /tmp/fetch_weights.py microsoft/TRELLIS-image-large
+    python /tmp/fetch_trellis2.py microsoft/TRELLIS.2-4B \
+    && du -sh /opt/models/hf
 
-RUN python -c "\
-import torch; \
-torch.hub.load('facebookresearch/dinov2', 'dinov2_vitl14_reg', pretrained=True); \
-print('ok: DINOv2 cached')" || echo "WARN: DINOv2 not pre-cached; first job will fetch it"
-
-# CPU onnxruntime SHADOWS onnxruntime-gpu and silently sends the matte back to
-# the CPU: 6.4s instead of 0.03s, with no error (docs/BENCHMARK.md §5.2). Install
-# the GPU build last so it wins, and assert the provider is compiled in.
+# CPU onnxruntime shadows onnxruntime-gpu and silently sends the matte to the
+# CPU (docs/BENCHMARK.md 5.2). Install the GPU build last and assert it.
 RUN pip uninstall -y onnxruntime || true \
     && pip install "onnxruntime-gpu==1.22.0" \
     && python -c "import onnxruntime as ort; \
@@ -158,9 +155,7 @@ assert 'CUDAExecutionProvider' in ort.get_available_providers(), \
   'onnxruntime-gpu missing CUDA provider: %s' % ort.get_available_providers(); \
 print('ok: onnxruntime', ort.__version__, ort.get_available_providers())"
 
-# isnet (~176 MB) -- reangle's matte. Its alpha is what TRELLIS reconstructs from
-# and what the UV bake aligns the artist's art to, so both must be the same
-# silhouette. Baked in rather than fetched on a cold worker.
+# isnet (~176 MB) -- reangle's matte.
 RUN mkdir -p /opt/models \
     && curl -fsSL -o ${ISNET_PATH} \
         https://huggingface.co/stoned0651/isnet_dis.onnx/resolve/main/isnet_dis.onnx \
@@ -175,43 +170,22 @@ COPY pyproject.toml README.md /app/
 COPY docker/entrypoint.sh /usr/local/bin/entrypoint.sh
 RUN chmod +x /usr/local/bin/entrypoint.sh && mkdir -p /cache /tmp/hvym
 
-# --- build-time assertions -------------------------------------------------
-# Fail the build rather than ship an image that 502s on a worker. Each of these
-# corresponds to a failure actually hit during evaluation.
-RUN python -c "\
-import numpy; \
-assert numpy.__version__.startswith('1.'), 'numpy must be <2 for kaolin: %s' % numpy.__version__; \
-import kaolin; \
-import spconv.pytorch; \
-import xformers.ops as xops; \
-assert hasattr(xops.fmha, 'attn_bias'), 'xformers layout changed'; \
-print('ok: numpy', numpy.__version__, '| kaolin', kaolin.__version__, '| spconv, xformers')"
-
-RUN python -c "\
-import sys, os; sys.path.insert(0, os.environ['TRELLIS_PATH']); \
-from hvym_img_tools.backbones.trellis import _apply_compat_shims; _apply_compat_shims(); \
-import xformers.ops as xops; \
-assert hasattr(xops.fmha, 'BlockDiagonalMask'), 'compat shim did not take'; \
-from trellis.pipelines import TrellisImageTo3DPipeline; \
-print('ok: TRELLIS imports')"
-
-# Both tools, and reangle must default to the backbone this image actually
-# carries -- an image with no TripoSR that defaulted to TripoSR would start,
-# warm nothing, and fail every request.
+# Both tools must default to the backbone this image carries -- an image that
+# defaulted to weights it does not have would start, warm nothing, and fail
+# every request.
 RUN python -c "\
 from hvym_img_tools.core import registry; registry.discover(); \
 names = registry.names(); \
-assert 'mesh' in names, names; \
-assert 'reangle' in names, names; \
-from hvym_img_tools.tools.reangle.tool import ReangleTool, default_backbone; \
-assert default_backbone() == 'trellis', default_backbone(); \
-needed = ReangleTool().models_needed(); \
-assert needed == ['isnet', 'trellis'], needed; \
-from hvym_img_tools.tools.mesh.tool import MeshInput; \
+assert 'mesh' in names and 'reangle' in names, names; \
+from hvym_img_tools.tools.reangle.tool import ReangleTool; \
+from hvym_img_tools.tools.mesh.tool import MeshTool, MeshInput; \
+r, m = ReangleTool().models_needed(), MeshTool().models_needed(); \
+assert r == ['isnet', 'trellis2'], r; \
+assert m == ['trellis2'], m; \
 tex = MeshInput.model_fields['texture'].default; \
-assert tex == 'none', 'gaussian texturing must stay opt-in, got %r' % tex; \
+assert tex == 'none', 'texturing must stay opt-in, got %r' % tex; \
 import xatlas; \
-print('ok: tools registered ->', names, '| reangle warms', needed, '| texture default', tex)"
+print('ok: tools', names, '| reangle warms', r, '| mesh warms', m)"
 
 EXPOSE 8000
 ENTRYPOINT ["/usr/local/bin/entrypoint.sh"]
@@ -219,5 +193,5 @@ CMD ["serverless"]
 
 # Last so it never invalidates the expensive layers above.
 LABEL org.opencontainers.image.source="https://github.com/inviti8/hvym-img-tools" \
-      org.opencontainers.image.description="hvym-img-tools TRELLIS worker - mesh (untextured 3D reference) and reangle (style-preserving camera reangle)" \
+      org.opencontainers.image.description="hvym-img-tools TRELLIS.2 worker - mesh (3D reference, optionally textured) and reangle (style-preserving camera reangle)" \
       org.opencontainers.image.licenses="MIT"

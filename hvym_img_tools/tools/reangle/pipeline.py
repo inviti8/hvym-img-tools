@@ -18,7 +18,7 @@ from ...core.imageio import (
 )
 from ...core.meshops import decimate
 from . import reconstruct as backbones
-from .uvbake import bake_glb, detect_front_view, front_planar_uv
+from .uvbake import bake_glb, detect_front_view, front_planar_uv, rotate_about_axis
 
 log = logging.getLogger(__name__)
 
@@ -37,6 +37,9 @@ class ReangleResult:
     #: Faces before decimation. Equal to `faces` when nothing was decimated,
     #: which is the TripoSR path -- its ~31k is already under any sane target.
     faces_raw: int = 0
+    #: Degrees the mesh was turned about its vertical axis to face the way the
+    #: drawing does. Already applied to the delivered vertices.
+    yaw_deg: float = 0.0
     timings: dict[str, float] = field(default_factory=dict)
 
 
@@ -98,14 +101,17 @@ def run_pipeline(
     with _timed("uvbake"):
         # Detect the front rather than assuming it — see uvbake.detect_front_view.
         view = detect_front_view(vertices, matte.alpha, faces)
+        # Turn the mesh itself, not just its UVs: the client orbits what it is
+        # handed, and the art must sit on the side that faces the camera.
+        vertices = rotate_about_axis(vertices, view.v_axis, view.yaw_deg)
         uv = front_planar_uv(vertices, view)
         glb = bake_glb(vertices, faces, uv, matte.image)
 
     timings["total"] = round(sum(timings.values()), 3)
     log.info(
-        "reangle done in %.3fs (%s) verts=%d faces=%d (raw %d) IoU=%.3f",
+        "reangle done in %.3fs (%s) verts=%d faces=%d (raw %d) yaw=%+.0f IoU=%.3f",
         timings["total"], timings, len(vertices), len(faces), faces_raw,
-        view.silhouette_iou,
+        view.yaw_deg, view.silhouette_iou,
     )
     return ReangleResult(
         glb=glb,
@@ -115,6 +121,7 @@ def run_pipeline(
         silhouette_iou=round(view.silhouette_iou, 4),
         front_axis=view.d_axis,
         faces_raw=faces_raw,
+        yaw_deg=view.yaw_deg,
         timings=timings,
     )
 

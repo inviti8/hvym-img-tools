@@ -51,13 +51,27 @@ def _texture_from_gaussian(mesh, cloud, texture_size: int, resolution: int | Non
 
     # Derived from the atlas the unwrap actually produced, not guessed. A fixed
     # default is what made the first probe unreadable.
+    field_kwargs = {}
     if resolution is None:
         resolution = texel_matched_resolution(verts, faces, uv, texture_size)
+        native = cloud.native_resolution()
+        if native is not None:
+            # A gridded cloud (TRELLIS.2) holds one colour per voxel. Asking for
+            # a finer field than the grid leaves most cells empty, and a miss
+            # falls to a coarser level -- so over-resolving *blurs*. Cap at the
+            # grid, and halve between levels so a near miss stays near.
+            resolution = min(resolution, native)
+            field_kwargs["growth"] = 2
     log.info("gaussian bake: %d gaussians, colour field at res=%d for a %dpx atlas",
              len(cloud), resolution, texture_size)
 
-    field = cloud.field(resolution=resolution)
-    rgb, coverage = bake_texture(verts, faces, uv, field, size=texture_size)
+    field = cloud.field(resolution=resolution, **field_kwargs)
+    # Samples scale with the atlas. At a fixed 2M, coverage fell from 0.53 at
+    # 1024 px to 0.29 at 2048 and 0.11 at 4096: a bigger texture was mostly
+    # hole-filling, not detail. Two per texel is the 1024 px rate; capped
+    # because the sampler holds them all in memory at once.
+    samples = min(max(2_000_000, 2 * texture_size * texture_size), 16_000_000)
+    rgb, coverage = bake_texture(verts, faces, uv, field, size=texture_size, samples=samples)
     art = Image.fromarray(rgb, "RGB")
     return textured_glb(verts, faces, uv, art), coverage
 
@@ -66,8 +80,9 @@ def run_pipeline(
     image_bytes: bytes,
     *,
     backbone: Backbone,
-    target_faces: int = TARGET_FACES_DEFAULT,
+    target_faces: int | None = TARGET_FACES_DEFAULT,
     seed: int = 0,
+    detail: str = "standard",
     texture: str = "none",
     texture_size: int = 1024,
     field_resolution: int | None = None,
@@ -90,9 +105,27 @@ def run_pipeline(
 
         return _T()
 
-    image = decode_image(image_bytes, "RGB")
+    # Keep the alpha. A drawing exported on a transparent background has
+    # *something* in its hidden pixels, usually black, and flattening to RGB
+    # shows that to the backbone as a black backdrop for its own matting to
+    # guess at. Measured on alice1 through TRELLIS.2, at two seeds: flattened,
+    # the bundle on the stick was lost and the teal dress came back dark green;
+    # with the alpha kept, neither happened. Each backbone decides what to do
+    # with an opaque image (backbones/__init__.py), so RGBA is always safe here.
+    image = decode_image(image_bytes, "RGBA")
+
+    levels = getattr(backbone, "detail_levels", ("standard",))
+    if detail not in levels:
+        raise RuntimeError(
+            f"detail={detail!r} needs a backbone that generates at more than one "
+            f"resolution; {type(backbone).__name__} offers {list(levels)}."
+        )
+    if target_faces is None:
+        # Unset means "what this level is for": 20k / 100k / 200k on TRELLIS.2.
+        pick = getattr(backbone, "default_target_faces", None)
+        target_faces = pick(detail) if pick else TARGET_FACES_DEFAULT
     cloud = None
-    wants_appearance = texture in ("gaussian", "cloud")
+    wants_appearance = texture in ("color", "gaussian", "cloud")
     with _timed("reconstruct"):
         if wants_appearance:
             if not hasattr(backbone, "reconstruct_appearance"):
@@ -100,9 +133,11 @@ def run_pipeline(
                     f"texture={texture!r} needs a backbone that decodes appearance; "
                     f"{type(backbone).__name__} only reconstructs geometry."
                 )
-            mesh, cloud = backbone.reconstruct_appearance(image, seed=seed)
+            mesh, cloud = backbone.reconstruct_appearance(
+                image, seed=seed, detail=detail, target_faces=target_faces)
         else:
-            mesh = backbone.reconstruct(image, seed=seed)
+            mesh = backbone.reconstruct(
+                image, seed=seed, detail=detail, target_faces=target_faces)
 
     faces_raw = len(mesh.faces)
     with _timed("decimate"):

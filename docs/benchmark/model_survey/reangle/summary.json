@@ -1,0 +1,138 @@
+[
+ {
+  "subject": "character",
+  "mesh": "triposr_old",
+  "faces_in": 29887,
+  "faces": 20000,
+  "iou": 0.7721,
+  "delivered_iou": 0.7721,
+  "front": [
+   1,
+   2,
+   0,
+   1
+  ],
+  "width_over_height": 0.271,
+  "depth_over_height": 0.27,
+  "art_width_over_height": 0.26
+ },
+ {
+  "subject": "character",
+  "mesh": "trellis_v1_live",
+  "faces_in": 20000,
+  "faces": 20000,
+  "iou": 0.6744,
+  "delivered_iou": 0.6744,
+  "front": [
+   0,
+   2,
+   1,
+   1
+  ],
+  "width_over_height": 0.296,
+  "depth_over_height": 0.233,
+  "art_width_over_height": 0.26
+ },
+ {
+  "subject": "character",
+  "mesh": "trellis2_512",
+  "faces_in": 28792,
+  "faces": 19999,
+  "iou": 0.6227,
+  "delivered_iou": 0.6227,
+  "front": [
+   0,
+   1,
+   2,
+   -1
+  ],
+  "width_over_height": 0.31,
+  "depth_over_height": 0.233,
+  "art_width_over_height": 0.26
+ },
+ {
+  "subject": "character",
+  "mesh": "triposg",
+  "faces_in": 20000,
+  "faces": 20000,
+  "iou": 0.6941,
+  "delivered_iou": 0.6941,
+  "front": [
+   0,
+   1,
+   2,
+   1
+  ],
+  "width_over_height": 0.285,
+  "depth_over_height": 0.163,
+  "art_width_over_height": 0.26
+ },
+ {
+  "subject": "alice1",
+  "mesh": "trellis_v1_live",
+  "faces_in": 20000,
+  "faces": 20000,
+  "iou": 0.5216,
+  "delivered_iou": 0.5216,
+  "front": [
+   0,
+   2,
+   1,
+   1
+  ],
+  "width_over_height": 0.445,
+  "depth_over_height": 0.291,
+  "art_width_over_height": 0.451
+ },
+ {
+  "subject": "alice1",
+  "mesh": "trellis2_512",
+  "faces_in": 28417,
+  "faces": 20000,
+  "iou": 0.517,
+  "delivered_iou": 0.517,
+  "front": [
+   0,
+   1,
+   2,
+   1
+  ],
+  "width_over_height": 0.238,
+  "depth_over_height": 0.497,
+  "art_width_over_height": 0.451
+ },
+ {
+  "subject": "alice1",
+  "mesh": "trellis2_1024",
+  "faces_in": 29508,
+  "faces": 20000,
+  "iou": 0.5165,
+  "delivered_iou": 0.5165,
+  "front": [
+   0,
+   1,
+   2,
+   1
+  ],
+  "width_over_height": 0.238,
+  "depth_over_height": 0.484,
+  "art_width_over_height": 0.451
+ },
+ {
+  "subject": "alice1",
+  "mesh": "triposg",
+  "faces_in": 20000,
+  "faces": 20000,
+  "iou": 0.5672,
+  "delivered_iou": 0.5672,
+  "front": [
+   0,
+   1,
+   2,
+   1
+  ],
+  "width_over_height": 0.516,
+  "depth_over_height": 0.222,
+  "art_width_over_height": 0.451
+ }
+]

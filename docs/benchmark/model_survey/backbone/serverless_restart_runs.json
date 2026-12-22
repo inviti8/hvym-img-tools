@@ -1,0 +1,44 @@
+[
+ {
+  "job": "gap120_mesh",
+  "status": "COMPLETED",
+  "wall_s": 11.2,
+  "delay_s": 1.7,
+  "exec_s": 5.3,
+  "bytes": 358620,
+  "cache_key": "b8409f6381945f6ebb1a799c810cc1724c8dfe3d988f0a84b1342f17cb90ee2d",
+  "cached": false,
+  "elapsed": 4.292,
+  "filename": "reference.glb",
+  "media_type": "model/gltf-binary",
+  "tool_version": "0.4.0"
+ },
+ {
+  "job": "gap120_reangle",
+  "status": "COMPLETED",
+  "wall_s": 15.6,
+  "delay_s": 1.5,
+  "exec_s": 6.6,
+  "bytes": 1456268,
+  "cache_key": "8d092590836268caf1202dd16465c6d2a0a15fb598202f0356c7a4a6ef2227ca",
+  "cached": false,
+  "elapsed": 5.478,
+  "filename": "char.glb",
+  "media_type": "model/gltf-binary",
+  "tool_version": "0.4.0"
+ },
+ {
+  "job": "gap120_mesh_b",
+  "status": "COMPLETED",
+  "wall_s": 178.8,
+  "delay_s": 162.9,
+  "exec_s": 11.6,
+  "bytes": 358952,
+  "cache_key": "093b9a2279207dd67e7f140adcdefcc27cf357312bc2f56269fe4de0af167288",
+  "cached": false,
+  "elapsed": 10.75,
+  "filename": "reference.glb",
+  "media_type": "model/gltf-binary",
+  "tool_version": "0.4.0"
+ }
+]
