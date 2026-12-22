@@ -279,3 +279,31 @@ What it returned: [`backbone/detail_levels_serverless.png`](backbone/detail_leve
   them, so it is being reused. High and ultra paid their tuning once here, on
   first use; that too should now be on the volume, which was not re-checked.
 - The cold start itself was 598 s: a new image tag means a full pull.
+
+### Other GPU types (`0.5.0-rc3`, 2026-12-22)
+
+The same nine jobs on the throwaway endpoint with its pool changed, alice1, in
+EU-RO-1 (where the network volume pins the endpoint). Raw:
+[`backbone/serverless_gpu_runs.json`](backbone/serverless_gpu_runs.json).
+
+| job | RTX 4090 | A100 80 GB | L4 |
+|---|---|---|---|
+| standard | 5.5 s | 7.2 s | 12.3 s |
+| high | 11.3 s | 13.2 s | 26.4 s |
+| ultra | 29.0 s | 40.0 s | 63.1 s |
+| high + `texture=color` 2048 px | 38.5 s | 38.0 s | 56.0 s |
+| reangle | 6.7 s | 9.7 s | 19.1 s |
+| first job on a cold worker | 7.6 s | 130.4 s | 70.7 s |
+| first `high` / first `ultra` | 50.7 / 46.0 s | 80.9 / 87.9 s | 56.6 / 91.3 s |
+
+- All nine jobs completed on all three. Nothing ran out of memory.
+- The L4 is about 2.2x slower than the 4090 at every level.
+- The A100 is slower than the 4090, not faster, and `ultra` gains nothing from
+  its 80 GB because `ultra` always runs in low-VRAM mode.
+- Kernel tuning is paid once per GPU type: the first jobs on the A100 and L4
+  were slow in the way the 4090's were on rc2. Whether a second cold worker of
+  each type reuses the cache was only checked for the 4090.
+- **Not tested, no worker available:** A5000/3090 (30 minutes queued), the 48 GB
+  Ampere pool (A6000/A40) and the 48 GB Ada pool (L40/L40S/6000 Ada), 10 minutes
+  each. That is availability in this data centre at the time, not a failure of
+  the image.
