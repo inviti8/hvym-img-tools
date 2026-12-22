@@ -307,3 +307,13 @@ EU-RO-1 (where the network volume pins the endpoint). Raw:
   Ampere pool (A6000/A40) and the 48 GB Ada pool (L40/L40S/6000 Ada), 10 minutes
   each. That is availability in this data centre at the time, not a failure of
   the image.
+
+### The live switch (2026-12-22)
+
+`hvym-img-mesh` moved to `0.5.0-rc3` on a 4090 + A100 80 GB pool, and the nine
+jobs were run straight against it
+([`backbone/live_switch_runs.json`](backbone/live_switch_runs.json)). The worker
+it got was an A100. All nine completed: standard 6.2-6.4 s, high 12.5 s, ultra
+32.0 s, reangle 8.9 s, high + 2048 px colour texture 53.4 s. The first job waited
+409 s for the image and ran 59.1 s; the first `high` took 12.9 s, so the A100's
+tuning for it came from the cache on the volume.
