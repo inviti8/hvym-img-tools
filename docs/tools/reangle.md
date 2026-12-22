@@ -21,9 +21,9 @@ POST /tools/reangle        multipart/form-data
 |---|---|---|---|
 | `image` | file | *required* | Character drawing, any size or background |
 | `mc_resolution` | int (64–512) | `256` | Marching-cubes grid. **TripoSR only** |
-| `backbone` | str | `trellis` | `trellis` or `triposr` — see below |
+| `backbone` | str | *the worker's* | `trellis2`, `trellis` or `triposr` — see below. The 0.5.0 mesh image pins `trellis2` |
 | `texture_size` | int (256–4096) | `2048` | Baked texture resolution — see below |
-| `target_faces` | int (2 000–200 000) | *backbone's own* | Unset: TRELLIS caps at 20 000, TripoSR uncapped |
+| `target_faces` | int (2 000–200 000) | *backbone's own* | Unset: TRELLIS and TRELLIS.2 cap at 20 000, TripoSR uncapped |
 | `seed` | int | `0` | TRELLIS only; fixed so results stay cacheable |
 
 Returns `model/gltf-binary` (`char.glb`). Responses carry `X-Cache: HIT|MISS` and
@@ -94,15 +94,25 @@ different convention.
 Coarse meshes are densified by face sampling before scoring — a low-poly mesh has too few
 vertices for a splat to approximate a silhouette, and every axis would score ~0.
 
+## Front detection turns the mesh (0.4.0)
+
+TRELLIS.2 does not return a character facing an axis: the two test drawings came
+back turned 36° and 38°. After the six axis views are scored, a yaw sweep looks
+for a better match to the drawing's silhouette and the mesh is rotated before
+the art is projected (IoU 0.548 → 0.712 and 0.641 → 0.794). A turn is only
+accepted for a gain of at least 0.06, which is what stops a plain box being
+"turned".
+
 ## Models
 
 | Key | What | Loader |
 |---|---|---|
 | `isnet` | matting / background removal | `pipeline.load_isnet` |
-| `trellis` | single-image → 3D, **the default** | `backbones.trellis.load_trellis` |
+| `trellis2` | single-image → 3D, **what the 0.5.0 mesh image serves** | `backbones.trellis2.load_trellis2` |
+| `trellis` | single-image → 3D, the code default and the 0.4.0 image | `backbones.trellis.load_trellis` |
 | `triposr` | single-image → 3D, the rollback | `reconstruct.load_triposr` |
 
-All three are *declared*, so either backbone is reachable wherever its weights
+All are *declared*, so any backbone is reachable wherever its weights
 exist. Only `isnet` plus the **default** backbone are `models_needed()` and warmed
 at startup — warming both would make each shipped image fail on weights it does not
 carry. `warmup()` then runs one tiny reconstruction so CUDA/spconv kernels
@@ -113,6 +123,8 @@ it is deduplicated by model key, so sharing a worker with `mesh` costs one pass.
 
 | Component | License | |
 |---|---|---|
+| TRELLIS.2 (model + code), BiRefNet | **MIT** | ✅ |
+| DINOv3 (TRELLIS.2's image encoder) | Meta's own licence, gated | ⚠️ not MIT; downloaded with `HF_TOKEN`, not baked in |
 | TRELLIS (model + code) | **MIT** | ✅ |
 | TripoSR (model + code) | **MIT** | ✅ |
 | isnet (`isnet_dis.onnx`) | permissive | ✅ |
@@ -150,7 +162,9 @@ become the default (AGENTS.md §9).
 | `TRIPOSR_PATH` | `/workspace/TripoSR` | repo must be importable |
 | `TRIPOSR_CHUNK_SIZE` | `8192` | renderer chunking |
 | `TRELLIS_PATH` | `/workspace/TRELLIS` | repo must be importable |
-| `HVYM_REANGLE_BACKBONE` | `trellis` | operator override; the TripoSR image pins it |
+| `TRELLIS2_PATH` | `/opt/TRELLIS.2` | repo must be importable |
+| `HF_TOKEN` | — | TRELLIS.2 only: needed to download gated DINOv3 |
+| `HVYM_REANGLE_BACKBONE` | `trellis` | operator override; each image pins its own |
 
 Two pins are **not optional** (BENCHMARK.md §5): `transformers<5` (v5 renamed ViT weights and
 the checkpoint will not load) and an `onnxruntime-gpu` matching the CUDA major version

@@ -1,9 +1,13 @@
 # mesh — sketch to an untextured 3D reference
 
-**Status (2026-08-27): LIVE.** Endpoint `km99b7mrj2f85r`, image
-`ghcr.io/inviti8/hvym-img-mesh:0.3.1`. Verified end to end through the proxy. Every number here is
-measured; sources are in
-[`../benchmark/paint3d/FINDINGS.md`](../benchmark/paint3d/FINDINGS.md).
+**Status (2026-12-21).** The live endpoint `km99b7mrj2f85r` still runs
+`ghcr.io/inviti8/hvym-img-mesh:0.4.0` (TRELLIS v1, mesh 0.4.0). Mesh **0.5.0** —
+TRELLIS.2 and the `detail` option — is built as `0.5.0-rc3` and verified on a
+throwaway serverless endpoint, **not yet switched live**. §2, §3b and §4b
+describe 0.5.0; the other sections are the v1 record and say so where it
+matters. Sources: [`../benchmark/paint3d/FINDINGS.md`](../benchmark/paint3d/FINDINGS.md)
+for v1, [`../benchmark/model_survey/README.md`](../benchmark/model_survey/README.md)
+for TRELLIS.2.
 
 **What it does.** One rough sketch in, one clean untextured `.glb` out — a 3D
 reference the artist orbits and draws over, and keeps in a library to reuse
@@ -46,20 +50,19 @@ That document stays as the record of why generative texturing was rejected.
 POST /tools/mesh        multipart/form-data
 ```
 
-```python
-class MeshInput(BaseModel):
-    image: FileBytes = Field(description="Rough sketch (PNG/JPEG), any size or background")
-    target_faces: int = Field(
-        default=20_000, ge=2_000, le=200_000,
-        description="Decimation target. 20k keeps ~99.5% of the silhouette at "
-                    "~0.3 MB; raw TRELLIS output is 176k-1.2M faces and up to "
-                    "20.8 MB, which is not shippable.",
-    )
-    seed: int = Field(
-        default=0, ge=0, le=2**31 - 1,
-        description="Fixed so results are reproducible and cacheable. Change to reroll.",
-    )
-```
+| Field | Type | Default | Notes |
+|---|---|---|---|
+| `image` | file | *required* | Sketch or rendered drawing (PNG/JPEG), any size. A transparent background is kept as the matte |
+| `detail` | `standard` \| `high` \| `ultra` | `standard` | How much detail is generated — §3b. **TRELLIS.2 only**; v1 rejects anything but `standard` |
+| `target_faces` | int (2 000–500 000) | *follows `detail`* | Faces delivered: 20k, 100k or 200k when unset |
+| `seed` | int | `0` | Fixed so results are reproducible and cacheable. Change to reroll |
+| `backbone` | str | *the worker's* | `trellis` or `trellis2`. Part of the cache key; one the worker has no weights for is rejected |
+| `texture` | `none` \| `color` \| `cloud` | `none` | `color` bakes the appearance the model decoded onto a UV atlas — for coloured, rendered drawings; line art comes back black or mottled. `cloud` returns an `.npz` for offline baking. `gaussian` is the old name for `color` |
+| `texture_size` | int (256–4096) | `1024` | Atlas size. Ignored when `texture=none` |
+| `field_resolution` | int | *derived* | Leave unset |
+
+The authoritative definition is `MeshInput` in
+[`tools/mesh/tool.py`](../../hvym_img_tools/tools/mesh/tool.py).
 
 Returns `model/gltf-binary` — **untextured**, same wire shape as `reangle`, so
 Inkternity loads it through the identical `ArmatureModel::load_from_memory` path.
@@ -87,7 +90,35 @@ predictable regardless of what the model produced. At 20k a result is **smaller
 than a current reangle `.glb`** (1.2 MB), which matters for a tool whose whole
 point is accumulating a library.
 
-## 4. Backbone: TRELLIS
+## 3b. Detail levels (0.5.0, TRELLIS.2)
+
+Detail comes from the resolution TRELLIS.2 *generates* at, not from the face
+count — faces only preserve what was generated. So `detail` picks both.
+Measured on RunPod Serverless, RTX 4090, a rendered character drawing:
+
+| `detail` | generates at | faces | job time | file |
+|---|---|---|---|---|
+| `standard` | 512 | 20,000 | 5.5 s | 0.35 MB |
+| `high` | 1024 | ~98,000 | 11.3 s | 1.7 MB |
+| `ultra` | 1536 | ~196,000 | 29 s (a chair: 53 s) | 3.5 MB |
+
+- At `standard` a face is a smooth, faceted mask. `high` has eyes, hair strands
+  and a collar. `ultra` is finer again, mostly in hair and folds
+  (`../benchmark/model_survey/backbone/detail_levels_serverless_head.png`).
+- **More is not always better.** A line-art chair came back rougher at `high`
+  than at `standard`. The levels were judged on rendered drawings.
+- `ultra` always runs in TRELLIS.2's low-VRAM mode. With the models resident it
+  ran out of memory on a 24 GB card for two of three subjects. The other levels
+  run resident and fall back to low-VRAM mode on an out-of-memory error.
+- The first job at each level on a new GPU type pays a one-off kernel tuning of
+  about 45–50 s. It is cached on the network volume
+  (`FLEX_GEMM_AUTOTUNE_CACHE_PATH`).
+- **Texturing an `ultra` mesh is slow**: `texture=color` at 2048 px took 177 s,
+  150 of it unwrapping 198k faces. `high` with the same texture took 38.5 s.
+- `reangle` has no `detail` option: it projects the artist's own drawing, so its
+  detail is in the texture.
+
+## 4. Backbone: TRELLIS (v1, the 0.4.0 image)
 
 | | |
 |---|---|
@@ -127,6 +158,25 @@ the style the GPU image already uses:
 
 Assert at build time that the pipeline imports and produces a mesh, or a silently
 broken image will reach a worker.
+
+## 4b. Backbone: TRELLIS.2 (the 0.5.0 image)
+
+| | |
+|---|---|
+| Code and weights | **MIT** (microsoft/TRELLIS.2, TRELLIS.2-4B) |
+| Background removal | BiRefNet, **MIT** — substituted for the gated RMBG-2.0 upstream uses |
+| Image encoder | **DINOv3 — gated, under Meta's own licence, not MIT.** Not baked into the image; the worker downloads it with `HF_TOKEN` |
+| Work | 5.5 s / 11.3 s / 29 s by level, after a model load |
+| Peak VRAM | 16.4–17.7 GB resident; a 24 GB card is required |
+
+Why it replaced v1, and the comparison images, are in
+[`../benchmark/model_survey/README.md`](../benchmark/model_survey/README.md).
+The build recipe is `docker/Dockerfile.mesh`: CuMesh, FlexGEMM and o-voxel are
+compiled in a build stage, `nvdiffrast` is not needed, and the runtime image
+carries `gcc` because FlexGEMM compiles kernels at run time.
+
+**Only measured on an RTX 4090.** Other 24 GB cards and the 80 GB pool are
+untested with this image.
 
 ## 5. Deployment
 
@@ -217,11 +267,9 @@ decimation cost; file sizes; timings; licences; the full install path.
 
 **Not measured, and worth knowing before shipping:**
 
-1. **Peak VRAM.** Only the 16 GB documented floor is known — the actual peak on
-   our inputs was never recorded, and it decides whether a 24 GB tier is
-   comfortable or marginal.
-2. **Cold start for this image.** TRELLIS weights plus submodules will differ
-   from reangle's measured ~260 s.
+1. **Peak VRAM** — measured for TRELLIS.2 (§4b), never for v1.
+2. **Cold start** — measured for the TRELLIS.2 image: about 10 minutes the first
+   time a worker pulls a new tag (25 GB), then restarts of 1.5–163 s.
 3. **How it handles a genuinely bad sketch.** All three test inputs were clean.
    A scribble may produce a confident, wrong mesh — and there is no equivalent of
    reangle's silhouette IoU to detect that.
