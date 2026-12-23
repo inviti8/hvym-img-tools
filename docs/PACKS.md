@@ -107,6 +107,13 @@ nothing is refused, so nothing is charged.
   and is written to `pack_uncredited` (payer, asset, amount) so it can be
   refunded without searching the network. That table is as sensitive as
   `pack_purchases`. Delete the row once the refund is sent.
+- **No IP addresses in logs (decided 2026-12-23).** There is no use for them
+  that outweighs keeping them: order abuse is rate-limited in memory, and the
+  nginx error log still records failures. `setup_nginx.sh` writes
+  `access_log off;` into new vhosts. **An existing vhost has to be changed by
+  hand**: add `access_log off;` inside each `server { }` block of the vhost,
+  then `sudo nginx -t && sudo systemctl reload nginx`. Until that is done the
+  live box is still writing addresses to `/var/log/nginx/access.log`.
 - **Refund, by hand, three steps.** The proxy holds no key.
   1. `docker exec hvym-img-proxy python -m hvym_img_tools.packs show <pubkey>`
      lists each purchase (amount, paying account, transaction), anything that
