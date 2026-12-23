@@ -164,7 +164,7 @@ class WarmPool:
             # The metering hook: this line is the billable record.
             log.info(
                 "warm lease released (expired) id=%s label=%s held=%.1fs renewals=%d",
-                lease.lease_id[:8], lease.label or "-", lease.held_s(now), lease.renewals,
+                lease.lease_id[:8], (lease.label or "-")[:8], lease.held_s(now), lease.renewals,
             )
         if not self._leases:
             self._session_started = None
@@ -366,7 +366,7 @@ class WarmPool:
                     self._session_started = now
                 log.info(
                     "warm lease acquired id=%s label=%s (active=%d)",
-                    lease.lease_id[:8], label or "-", len(self._leases),
+                    lease.lease_id[:8], (label or "-")[:8], len(self._leases),
                 )
             else:
                 lease.expires_at = now + self.lease_ttl_s
@@ -389,7 +389,7 @@ class WarmPool:
                 now = self._clock()
                 log.info(
                     "warm lease released id=%s label=%s held=%.1fs renewals=%d (active=%d)",
-                    lease.lease_id[:8], lease.label or "-", lease.held_s(now),
+                    lease.lease_id[:8], (lease.label or "-")[:8], lease.held_s(now),
                     lease.renewals, len(self._leases),
                 )
             if not self._leases:

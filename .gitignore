@@ -40,3 +40,7 @@ Thumbs.db
 # The paid-window store (docs/X402_BILLING.md). Real money state -- it belongs
 # on the deployment box, never in the repo.
 billing.sqlite*
+
+# e2e server scratch dirs: throwaway testnet keys and a billing database
+_x402_e2e/
+_packs_e2e/

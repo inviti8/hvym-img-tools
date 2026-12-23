@@ -83,10 +83,14 @@ def _env_bool(key: str, default: bool) -> bool:
 class PaymentRequired(Exception):
     """No live paid window. Carries the §4.1 challenge the client must satisfy."""
 
-    def __init__(self, challenge: dict, detail: str = "payment required") -> None:
+    def __init__(self, challenge: dict, detail: str = "payment required",
+                 packs: dict | None = None) -> None:
         super().__init__(detail)
         self.challenge = challenge
         self.detail = detail
+        #: Set when prepaid value is on offer (`packs.Packs.hint`): the other way
+        #: to satisfy this 402, alongside paying the challenge.
+        self.packs = packs
 
 
 class PaymentInvalid(Exception):
@@ -450,11 +454,20 @@ class Billing:
         store: WindowStore | None = None,
         horizon: Horizon | None = None,
         clock=time.time,
+        packs=None,
     ) -> None:
         self.config = config or BillingConfig.from_env()
         self._store = store
         self.horizon = horizon or Horizon(self.config)
         self._clock = clock
+        # Imported here because `packs` is built on this module. Prepaid value
+        # is a second way to obtain the same window (packs.py); off by default.
+        from .packs import PackConfig, Packs
+
+        self.packs = Packs(
+            packs or PackConfig.from_env(), self.config, self.horizon,
+            lambda: self.store, clock,
+        )
 
     # -- flags ------------------------------------------------------------
     @property
@@ -493,6 +506,7 @@ class Billing:
         if self._store is not None:
             self._store.close()
             self._store = None
+        self.packs.forget_store()
 
     # -- gating -----------------------------------------------------------
     def entitled(self, pubkey: str | None) -> bool:
@@ -521,14 +535,25 @@ class Billing:
         return body
 
     def require(self, pubkey: str | None) -> None:
-        """Raise `PaymentRequired` unless this identity has a live window."""
+        """Raise `PaymentRequired` unless this identity has a live window.
+
+        With packs on, an identity holding prepaid value buys its next step of
+        time here, on the way in (`Packs.top_up`). Only while payment is being
+        enforced: in observe-only mode nothing is refused, so nothing is spent.
+        """
+        packs_on = bool(pubkey) and self.require_payment and self.packs.enabled
+        if packs_on:
+            self.packs.top_up(pubkey)
         if self.entitled(pubkey):
             return
         if not pubkey:
             # Enforcing payment without an identity to charge is not a 402 the
             # client can act on -- there is no wallet to quote a price to.
             raise PaymentRequired({}, "a signed wallet identity is required to pay")
-        raise PaymentRequired(self.challenge(pubkey), "no live paid window for this identity")
+        raise PaymentRequired(
+            self.challenge(pubkey), "no live paid window for this identity",
+            packs=self.packs.hint(pubkey) if packs_on else None,
+        )
 
     def price_view(self) -> dict:
         """§4.3 — open, read-only, spends nothing and issues no quote, so a UI

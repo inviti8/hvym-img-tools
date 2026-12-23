@@ -265,6 +265,12 @@ server {
     listen [::]:80;
     server_name $DOMAIN;
 
+    # No access log. A request line beside an address is a record of who used
+    # the tools and when, and the proxy's own log already says what was served
+    # (by key prefix). Abuse is handled without it: the proxy rate-limits
+    # orders in memory, and nginx still writes errors to the error log.
+    access_log off;
+
     location / {
         proxy_pass http://127.0.0.1:${UPSTREAM_PORT};
         proxy_set_header Host              \$host;

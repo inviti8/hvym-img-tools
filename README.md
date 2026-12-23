@@ -81,6 +81,7 @@ above is for a server you run yourself.
 | [`docs/WARMING.md`](docs/WARMING.md) | the demo warm switch vs. the product's client lease, and what warm costs |
 | [`docs/AUTH.md`](docs/AUTH.md) | the shared API key (retired on the live proxy, still the gate for a bare `core.server`), threat model |
 | [`docs/X402_BILLING.md`](docs/X402_BILLING.md) | **live** — signed wallet identity + x402 pay-per-warm-window; the only gate on the production proxy |
+| [`docs/PACKS.md`](docs/PACKS.md) | prepaid value bought from the HEAVYMETA app; a second way to a paid window. Off unless `HVYM_PACKS_ENABLED` is set |
 | [`docs/tools/reangle.md`](docs/tools/reangle.md) | the reference tool |
 | [`docs/tools/tts.md`](docs/tools/tts.md) | **live** — a line of dialog spoken by Chatterbox (voice cloning, 23 languages), for Keyternity |
 | [`docs/tools/mesh.md`](docs/tools/mesh.md) | **live** on TRELLIS.2 with `detail` levels — sketch → 3D reference to draw over |
