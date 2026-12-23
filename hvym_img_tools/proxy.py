@@ -42,6 +42,7 @@ from fastapi import Depends, FastAPI, HTTPException, Request, Response
 from fastapi.responses import JSONResponse
 
 from .billing import Billing, PaymentInvalid, PaymentRequired
+from .packs import PACKS_TOOL, PacksUnavailable
 from .core.auth import API_KEY_HEADER, ApiKeyAuth, extract_key
 from .core.config import Config
 from .core.identity import (
@@ -164,6 +165,19 @@ def create_app() -> FastAPI:
     else:
         log.info("billing observing only; set HVYM_REQUIRE_SIGNED_IDENTITY to enforce identity")
 
+    packs = billing.packs
+    if packs.enabled:
+        broken = packs.config.misconfiguration(billing.config)
+        if broken:
+            # Same reasoning as the payment flag above: an order that names no
+            # payee is one nobody can pay.
+            raise RuntimeError(f"HVYM_PACKS_ENABLED is on but {broken}")
+        log.info(
+            "packs ENABLED: %s per %.0fs step, sizes %s, cap %s",
+            packs.step_price, packs.config.step_s,
+            [str(a) for a in packs.config.amounts], packs.config.max_balance,
+        )
+
     async def identity_for(
         request: Request, *, tool: str, lease_id: str = ""
     ) -> SignedIdentity | None:
@@ -241,6 +255,7 @@ def create_app() -> FastAPI:
             # operator would not want on an open endpoint.
             "signed_identity": billing.require_identity,
             "payment": billing.require_payment,
+            "packs": packs.enabled,
         }
 
     @app.exception_handler(PaymentRequired)
@@ -251,6 +266,8 @@ def create_app() -> FastAPI:
         body: dict[str, Any] = {"detail": exc.detail}
         if exc.challenge:
             body["x402"] = exc.challenge
+        if exc.packs:
+            body["packs"] = exc.packs
         return JSONResponse(status_code=402, content=body)
 
     # ---------------------------------------------------------------- warming
@@ -373,6 +390,63 @@ def create_app() -> FastAPI:
         # immediately instead of having to poll for it (§4.2).
         settled["warm"] = await pool_for(tool).status()
         return settled
+
+    # ----------------------------------------------------------------- packs
+    # Prepaid value (../heavymeta/docs/PACKS.md). All three routes need a signed
+    # identity whatever the rollout flags say: value is credited *to* an
+    # identity, so without one there is nobody to credit. They are 404 while the
+    # feature is off, so a deployment that has not opted in exposes nothing.
+    async def _packs_identity(request: Request) -> SignedIdentity:
+        if not packs.enabled:
+            raise HTTPException(status_code=404, detail="Not Found")
+        identity = await identity_for(request, tool=PACKS_TOOL)
+        if identity is None:
+            raise HTTPException(
+                status_code=401,
+                detail=f"{PUBKEY_HEADER}/{AUTH_HEADER} are required for prepaid value",
+            )
+        return identity
+
+    @app.post("/packs/order", dependencies=guard, tags=["packs"])
+    async def packs_order(request: Request) -> dict:
+        """A reference to pay against, and the codes to show for each pack size.
+
+        Nothing is charged here. The response is what the client renders as a
+        QR; the HEAVYMETA app pays it, and `GET /packs/order` reports when
+        the payment has landed.
+        """
+        identity = await _packs_identity(request)
+        try:
+            return await packs.order(identity.pubkey)
+        except PacksUnavailable as exc:
+            raise HTTPException(status_code=503, detail=f"cannot issue an order: {exc}") from exc
+
+    @app.get("/packs/order", dependencies=guard, tags=["packs"])
+    async def packs_order_status(request: Request) -> dict:
+        """Poll while the code is on screen. Reads the network, credits what it
+        finds, and returns the balance.
+
+        The order is found from the signed identity. Its reference is never in
+        the URL, so it never sits in an access log beside the caller's address.
+        """
+        identity = await _packs_identity(request)
+        try:
+            status = await packs.order_status(identity.pubkey)
+        except PacksUnavailable as exc:
+            raise HTTPException(status_code=503, detail=f"cannot read payments: {exc}") from exc
+        if status is None:
+            raise HTTPException(status_code=404, detail="no order for this identity")
+        return status
+
+    @app.get("/packs/balance", dependencies=guard, tags=["packs"])
+    async def packs_balance(request: Request) -> dict:
+        identity = await _packs_identity(request)
+        try:
+            # A payment that arrived after the popup closed is picked up here.
+            await packs.sync()
+        except PacksUnavailable:
+            log.warning("packs: balance served without a fresh payment read")
+        return packs.balance_view(identity.pubkey)
 
     @app.post("/tools/{name}", dependencies=guard, response_class=Response)
     async def call_tool(name: str, request: Request) -> Response:
