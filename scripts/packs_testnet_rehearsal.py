@@ -238,13 +238,14 @@ order = new_order(install)
 ref = order["ref"]
 print(f"  ref/memo = {ref}", flush=True)
 check("the ref fits a Stellar text memo", 0 < len(ref.encode()) <= 28, len(ref))
-check("sizes offered are 5 / 10 / 25", [a["amount"] for a in order["amounts"]] == ["5", "10", "25"],
+check("sizes offered are 1 / 2 / 5 / 10 / 25",
+      [a["amount"] for a in order["amounts"]] == ["1", "2", "5", "10", "25"],
       [a["amount"] for a in order["amounts"]])
 uri = order["amounts"][0]["pay_uri"]
 print(f"  {uri}", flush=True)
 check("the code names the payee, the memo and testnet",
       uri.startswith("hvym:pay?") and f"to={payee.public_key}" in uri
-      and f"memo={ref}" in uri and "net=testnet" in uri and "amount=5" in uri)
+      and f"memo={ref}" in uri and "net=testnet" in uri and "amount=1" in uri)
 status = packs_get(install, "/packs/order")
 check("the poll says not paid yet", status.status_code == 200 and status.json()["paid"] is False,
       status.text[:200])

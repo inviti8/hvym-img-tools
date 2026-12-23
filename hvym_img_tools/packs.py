@@ -66,7 +66,10 @@ _MAX_PAGES = 10
 
 _PAYMENT_TYPES = {"payment", "path_payment_strict_send", "path_payment_strict_receive"}
 
-_DEFAULT_AMOUNTS = (Decimal("5"), Decimal("10"), Decimal("25"))
+#: $1 (20 minutes) is the entry size: the first real purchase showed that $5,
+#: about 100 minutes, is more than a first try needs (founder decision,
+#: 2026-12-23).
+_DEFAULT_AMOUNTS = (Decimal("1"), Decimal("2"), Decimal("5"), Decimal("10"), Decimal("25"))
 
 
 class PacksUnavailable(Exception):
@@ -121,6 +124,11 @@ class PackConfig:
     #: cost: a payment against a reference older than this credits nobody and
     #: has to be found on the network and refunded by hand.
     order_retention_days: int = 30
+    #: Most `POST /packs/order` calls one network address may make in an hour;
+    #: 0 turns the limit off. Reopening the popup reuses an order, so an artist
+    #: needs a handful. The limit is on the address because the thing being
+    #: limited is minting identities, and an identity is free.
+    order_rate_per_hour: int = 20
     #: A setting that could not be read. Kept rather than raised so that a typo
     #: in a packs variable cannot stop a proxy that has packs turned off; with
     #: packs on, `misconfiguration` reports it and the proxy refuses to start.
@@ -138,7 +146,7 @@ class PackConfig:
                 errors.append(f"{key}={raw!r} is not a number")
                 return cast(default)
 
-        raw_amounts = os.environ.get("HVYM_PACK_AMOUNTS", "5,10,25")
+        raw_amounts = os.environ.get("HVYM_PACK_AMOUNTS", "1,2,5,10,25")
         try:
             amounts = tuple(
                 sorted(Decimal(part.strip()) for part in raw_amounts.split(",") if part.strip())
@@ -154,6 +162,7 @@ class PackConfig:
             amounts=amounts,
             retention_days=read("HVYM_PACK_USAGE_RETENTION_DAYS", "90", int),
             order_retention_days=read("HVYM_PACK_ORDER_RETENTION_DAYS", "30", int),
+            order_rate_per_hour=read("HVYM_PACK_ORDER_RATE_PER_HOUR", "20", int),
             config_error="; ".join(errors) or None,
         )
 
@@ -178,6 +187,8 @@ class PackConfig:
             return "HVYM_PACK_AMOUNTS must be positive numbers"
         if self.order_retention_days <= 0:
             return "HVYM_PACK_ORDER_RETENTION_DAYS must be positive"
+        if self.order_rate_per_hour < 0:
+            return "HVYM_PACK_ORDER_RATE_PER_HOUR must be 0 (off) or more"
         return None
 
 
@@ -404,6 +415,31 @@ class PackStore:
             )
         return seconds
 
+    def refund_view(self, pubkey: str) -> dict:
+        """Admin only: what this install paid, and from where. This is the one
+        place a payer is read back out, and it is never served over HTTP."""
+        with self._lock:
+            bought = self._db.execute(
+                "SELECT at, stroops, payer, tx_hash FROM pack_purchases WHERE pubkey=? ORDER BY at",
+                (pubkey,),
+            ).fetchall()
+            missed = self._db.execute(
+                "SELECT at, amount, asset, payer, tx_hash, reason FROM pack_uncredited"
+                " WHERE pubkey=? ORDER BY at",
+                (pubkey,),
+            ).fetchall()
+            spent = self._db.execute(
+                "SELECT COALESCE(SUM(stroops),0) AS s FROM pack_usage WHERE pubkey=?", (pubkey,)
+            ).fetchone()
+            spent_old = self._db.execute(
+                "SELECT COALESCE(SUM(stroops),0) AS s FROM pack_usage_daily WHERE pubkey=?", (pubkey,)
+            ).fetchone()
+        return {
+            "purchases": [dict(r) for r in bought],
+            "uncredited": [dict(r) for r in missed],
+            "spent": int(spent["s"]) + int(spent_old["s"]),
+        }
+
     def zero(self, pubkey: str) -> int:
         """Admin: clear a balance after a refund was sent by hand. Returns what
         was removed, so the operator can check it against what they refunded."""
@@ -437,6 +473,40 @@ class PackStore:
         return int(removed or 0)
 
 
+# ------------------------------------------------------------------ limiter
+class OrderLimiter:
+    """At most `per_hour` order requests from one network address in any hour.
+
+    In memory only, and that is deliberate: the privacy rule is that an address
+    never sits beside an install key in a log or a table. This holds addresses
+    and times, nothing else, and forgets them within the hour or on restart.
+    """
+
+    #: Addresses remembered at once. Past it the oldest are dropped, so the
+    #: limiter cannot itself be grown without bound.
+    MAX_KEYS = 20_000
+
+    def __init__(self, per_hour: int, clock=time.time) -> None:
+        self.per_hour = per_hour
+        self._clock = clock
+        self._seen: dict[str, list[float]] = {}
+
+    def retry_after(self, key: str) -> float:
+        """0.0 and the call is counted, or the seconds until one is allowed."""
+        if self.per_hour <= 0 or not key:
+            return 0.0
+        now = self._clock()
+        recent = [t for t in self._seen.pop(key, ()) if now - t < 3600.0]
+        if len(recent) >= self.per_hour:
+            self._seen[key] = recent
+            return max(1.0, 3600.0 - (now - recent[0]))
+        recent.append(now)
+        self._seen[key] = recent              # re-inserted: newest last
+        while len(self._seen) > self.MAX_KEYS:
+            self._seen.pop(next(iter(self._seen)))
+        return 0.0
+
+
 # ------------------------------------------------------------------- facade
 class Packs:
     """What `Billing` and the proxy talk to."""
@@ -455,6 +525,7 @@ class Packs:
         self._last_sync = float("-inf")
         self._last_compact = float("-inf")
         self._last_prune = float("-inf")
+        self.order_limiter = OrderLimiter(config.order_rate_per_hour, clock)
 
     @property
     def enabled(self) -> bool:
@@ -727,18 +798,30 @@ class Packs:
 
 # ---------------------------------------------------------------------- cli
 def main(argv: list[str] | None = None) -> int:  # pragma: no cover - operator tool
-    """`python -m hvym_img_tools.packs balance|zero <pubkey>` against HVYM_BILLING_DB.
+    """`python -m hvym_img_tools.packs balance|show|zero <pubkey>` against HVYM_BILLING_DB.
 
-    `zero` is the second half of a manual refund: send the money back from the
-    payee account first, then clear the balance it paid for.
+    A refund is done by hand, in this order: `show` to see what was paid, from
+    which account, and what is left; send that back from the payee account;
+    then `zero` to clear the balance it paid for. `show` prints payer
+    accounts, so do not paste its output anywhere.
     """
     import argparse
 
     parser = argparse.ArgumentParser(prog="hvym_img_tools.packs", description=main.__doc__)
-    parser.add_argument("action", choices=["balance", "zero"])
+    parser.add_argument("action", choices=["balance", "show", "zero"])
     parser.add_argument("pubkey")
     args = parser.parse_args(argv)
     store = PackStore(WindowStore(BillingConfig.from_env().db_path))
+    if args.action == "show":
+        view = store.refund_view(args.pubkey)
+        for row in view["purchases"]:
+            when = time.strftime("%Y-%m-%d %H:%M", time.gmtime(row["at"]))
+            print(f"paid       {when}  {from_stroops(row['stroops'])}  from {row['payer']}  tx {row['tx_hash']}")
+        for row in view["uncredited"]:
+            when = time.strftime("%Y-%m-%d %H:%M", time.gmtime(row["at"]))
+            print(f"uncredited {when}  {row['amount']} {row['asset']} ({row['reason']})"
+                  f"  from {row['payer']}  tx {row['tx_hash']}")
+        print(f"spent   {from_stroops(view['spent'])}")
     if args.action == "zero":
         print(f"removed {from_stroops(store.zero(args.pubkey))}")
     print(f"balance {from_stroops(store.balance(args.pubkey))}")

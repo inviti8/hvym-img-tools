@@ -16,7 +16,7 @@
 # Actions:  (default) install/upgrade   --status   --uninstall   --print-proxy-conf
 set -euo pipefail
 
-IMAGE="ghcr.io/inviti8/hvym-img-proxy:${HVYM_IMAGE_TAG:-0.5.0}"
+IMAGE="ghcr.io/inviti8/hvym-img-proxy:${HVYM_IMAGE_TAG:-0.6.0}"
 NAME="hvym-img-proxy"
 PORT="${HVYM_BIND_PORT:-8080}"
 BIND="${HVYM_BIND_ADDR:-127.0.0.1}"
@@ -183,6 +183,11 @@ HVYM_BILLING_DB=/data/billing.sqlite
 # HVYM_STELLAR_NETWORK=public        # or testnet, to rehearse the whole flow
 # HVYM_AI_WINDOW_S=900               # what one payment buys
 # HVYM_AI_PRICE_PER_MIN=0.05         # USD/min; amount = window/60 * this
+
+# ----------------------------------------------------------------------- packs
+# docs/PACKS.md. Prepaid value bought from the HEAVYMETA app. Uses the payee,
+# issuer and network above, and only spends while HVYM_REQUIRE_PAYMENT is true.
+# HVYM_PACKS_ENABLED=true
 EOF
   chmod 600 "$ENV_FILE"
   ok "wrote $ENV_FILE"

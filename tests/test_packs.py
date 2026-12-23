@@ -167,9 +167,9 @@ def test_one_step_costs_a_minute_at_the_configured_rate(install):
 def test_an_order_offers_each_pack_size_as_a_scannable_code(install):
     bill, _, _ = _billing()
     order = asyncio.run(bill.packs.order(install.pubkey))
-    assert [a["amount"] for a in order["amounts"]] == ["5", "10", "25"]
+    assert [a["amount"] for a in order["amounts"]] == ["1", "2", "5", "10", "25"]
     ref = order["ref"]
-    assert order["amounts"][0]["pay_uri"] == f"hvym:pay?to={PAYEE}&amount=5&memo={ref}&net=testnet"
+    assert order["amounts"][0]["pay_uri"] == f"hvym:pay?to={PAYEE}&amount=1&memo={ref}&net=testnet"
     assert order["pay_to"] == PAYEE and order["network"] == "testnet"
 
 
@@ -203,7 +203,7 @@ def test_sizes_that_would_pass_the_cap_are_not_offered(install):
     _buy(bill, history, install.pubkey, "25")
     _buy(bill, history, install.pubkey, "10")           # 35 held, 15 of room
     order = asyncio.run(bill.packs.order(install.pubkey))
-    assert [a["amount"] for a in order["amounts"]] == ["5", "10"]
+    assert [a["amount"] for a in order["amounts"]] == ["1", "2", "5", "10"]
 
 
 def test_at_the_cap_no_order_is_issued(install):
@@ -576,7 +576,7 @@ def test_packs_cannot_be_sold_in_lumens(wired):
 def test_a_typo_in_the_pack_sizes_is_reported_not_guessed(monkeypatch):
     monkeypatch.setenv("HVYM_PACK_AMOUNTS", "5,ten,25")
     cfg = PackConfig.from_env()
-    assert cfg.amounts == (Decimal("5"), Decimal("10"), Decimal("25")), "still a usable tuple"
+    assert cfg.amounts == (Decimal("1"), Decimal("2"), Decimal("5"), Decimal("10"), Decimal("25")), "still a usable tuple"
     assert "HVYM_PACK_AMOUNTS" in cfg.config_error
     bill, _, _ = _billing(packs=cfg)
     assert "HVYM_PACK_AMOUNTS" in cfg.misconfiguration(bill.config)
@@ -684,3 +684,105 @@ def test_a_late_payment_against_an_older_code_is_seen_by_the_new_poll(install):
     third = asyncio.run(bill.packs.order(install.pubkey))["ref"]
     assert third not in (old, new), "an install that has paid gets a fresh reference"
     assert asyncio.run(bill.packs.order_status(install.pubkey))["paid"] is False
+
+
+def test_the_smallest_pack_is_one_dollar_and_buys_twenty_minutes(install, monkeypatch):
+    monkeypatch.delenv("HVYM_PACK_AMOUNTS", raising=False)
+    assert PackConfig.from_env().amounts[0] == Decimal("1")
+    bill, history, _ = _billing()
+    _buy(bill, history, install.pubkey, "1")
+    assert bill.packs.balance_view(install.pubkey)["approx_seconds"] == 20 * 60
+
+
+def test_within_a_dollar_of_the_cap_nothing_is_offered(install):
+    bill, history, _ = _billing()
+    _buy(bill, history, install.pubkey, "25")
+    _buy(bill, history, install.pubkey, "24.5")          # 49.5 held, 0.5 of room
+    order = asyncio.run(bill.packs.order(install.pubkey))
+    assert order["full"] is True and order["amounts"] == []
+
+
+# ----------------------------------------------------------- before go-live
+def test_orders_from_one_address_are_rate_limited(wired, install):
+    client, _, _ = wired(packs=PackConfig(enabled=True, sync_min_interval_s=0.0,
+                                         order_rate_per_hour=3))
+    codes = []
+    for _ in range(5):
+        caller = Install()                               # a fresh identity each time
+        codes.append(client.post("/packs/order", headers={
+            **caller.sign("POST", "/packs/order"), "X-Real-IP": "203.0.113.7"}))
+    assert [r.status_code for r in codes] == [200, 200, 200, 429, 429]
+    assert int(codes[-1].headers["Retry-After"]) > 0
+
+    elsewhere = client.post("/packs/order", headers={
+        **install.sign("POST", "/packs/order"), "X-Real-IP": "203.0.113.8"})
+    assert elsewhere.status_code == 200, "another address is not affected"
+
+
+def test_polling_is_not_rate_limited(wired, install):
+    client, _, _ = wired(packs=PackConfig(enabled=True, sync_min_interval_s=0.0,
+                                         order_rate_per_hour=1))
+    hdr = {"X-Real-IP": "203.0.113.9"}
+    assert client.post("/packs/order", headers={**install.sign("POST", "/packs/order"), **hdr}).status_code == 200
+    for _ in range(10):
+        assert client.get("/packs/order",
+                          headers={**install.sign("GET", "/packs/order"), **hdr}).status_code == 200
+
+
+def test_an_unsigned_flood_does_not_use_up_an_address(wired, install):
+    client, _, _ = wired(packs=PackConfig(enabled=True, sync_min_interval_s=0.0,
+                                         order_rate_per_hour=1))
+    hdr = {"X-Real-IP": "203.0.113.10"}
+    for _ in range(5):
+        assert client.post("/packs/order", headers=hdr).status_code == 401
+    assert client.post("/packs/order", headers={**install.sign("POST", "/packs/order"), **hdr}).status_code == 200
+
+
+def test_the_limiter_forgets_after_an_hour_and_stays_bounded():
+    from hvym_img_tools.packs import OrderLimiter
+
+    now = [0.0]
+    limiter = OrderLimiter(2, clock=lambda: now[0])
+    assert [limiter.retry_after("a") for _ in range(3)][:2] == [0.0, 0.0]
+    assert limiter.retry_after("a") > 0
+    now[0] = 3601.0
+    assert limiter.retry_after("a") == 0.0
+    limiter.MAX_KEYS = 5
+    for i in range(50):
+        limiter.retry_after(f"k{i}")
+    assert len(limiter._seen) <= 5
+    assert OrderLimiter(0).retry_after("a") == 0.0, "0 turns it off"
+
+
+def test_the_refund_view_shows_what_was_paid_and_from_where(install):
+    bill, history, _ = _billing()
+    _buy(bill, history, install.pubkey, "5")
+    _buy(bill, history, install.pubkey, "5", asset="XLM")
+    bill.require(install.pubkey)                         # spends one step
+    view = bill.packs.store.refund_view(install.pubkey)
+    assert [(p["stroops"], p["payer"]) for p in view["purchases"]] == [(to_stroops("5"), PHONE)]
+    assert [(u["asset"], u["payer"]) for u in view["uncredited"]] == [("native", PHONE)]
+    assert view["spent"] == to_stroops("0.05")
+    assert bill.packs.store.balance(install.pubkey) + view["spent"] == to_stroops("5")
+
+
+def test_lease_log_lines_carry_a_key_prefix_not_the_key(wired, install, monkeypatch, caplog):
+    client, bill, history = wired()
+    _buy(bill, history, install.pubkey, "5")
+
+    async def fake_health(self, force=False):
+        self._workers_ready = 1
+        self._notify_warm()
+        return 1
+
+    async def no_ping(self):
+        return None
+
+    monkeypatch.setattr(proxy_mod.WarmPool, "_get_health", fake_health)
+    monkeypatch.setattr(proxy_mod.WarmPool, "_ping", no_ping)
+    with caplog.at_level("INFO"):
+        r = client.post("/warm", json={"tool": "reangle"},
+                        headers=install.sign("POST", "/warm", "reangle"))
+    assert r.status_code == 200, r.text
+    assert "warm lease acquired" in caplog.text
+    assert install.pubkey not in caplog.text and install.pubkey[:8] in caplog.text

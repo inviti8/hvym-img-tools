@@ -416,6 +416,16 @@ def create_app() -> FastAPI:
         the payment has landed.
         """
         identity = await _packs_identity(request)
+        # After the signature, so an unsigned flood cannot use up an honest
+        # address's allowance. nginx sets X-Real-IP; the container only listens
+        # on localhost, so nothing else can.
+        source = request.headers.get("x-real-ip") or (request.client.host if request.client else "")
+        wait = packs.order_limiter.retry_after(source)
+        if wait:
+            raise HTTPException(
+                status_code=429, detail="too many orders from this address; try again later",
+                headers={"Retry-After": str(int(wait))},
+            )
         try:
             return await packs.order(identity.pubkey)
         except PacksUnavailable as exc:

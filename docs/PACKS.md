@@ -50,11 +50,12 @@ is logged beside an IP address.
 | Env | Default | |
 |---|---|---|
 | `HVYM_PACKS_ENABLED` | off | The feature. Needs `HVYM_PAYEE_ADDRESS`, `HVYM_USDC_ISSUER`, and a dollar `HVYM_SETTLE_ASSET`; the proxy refuses to start otherwise. |
-| `HVYM_PACK_AMOUNTS` | `5,10,25` | Pack sizes, dollars. |
+| `HVYM_PACK_AMOUNTS` | `1,2,5,10,25` | Pack sizes, dollars. $1 (20 minutes) is the entry size: $5 is about 100 minutes, more than a first try needs. |
 | `HVYM_PACK_MAX_BALANCE` | `50` | Most value one install may hold. |
 | `HVYM_PACK_STEP_S` | `60` | Seconds bought per debit. |
 | `HVYM_PACK_LOOKAHEAD_S` | `45` | Buy the next step when less than this remains. Keep it at or above the client's renewal interval. |
 | `HVYM_PACK_USAGE_RETENTION_DAYS` | `90` | Per-step usage older than this folds into daily totals. |
+| `HVYM_PACK_ORDER_RATE_PER_HOUR` | `20` | Most `POST /packs/order` calls from one network address in an hour; `0` is off. Over it the route returns 429 with `Retry-After`. Polling is not limited. |
 | `HVYM_PACK_ORDER_RETENTION_DAYS` | `30` | An order nobody paid is forgotten after this long. A payment against a forgotten reference credits nobody and is refunded by hand. |
 
 A packs setting that is not a number is never replaced by a guess. With packs
@@ -84,8 +85,11 @@ nothing is refused, so nothing is charged.
   reference.
 - **Unpaid orders are forgotten after 30 days.** Identities are free to create,
   so an order table that only grew could be filled by anyone for nothing.
-  Paid orders are kept for good. Rate-limiting `POST /packs/order` per source
-  address is nginx's job and is not set up.
+  Paid orders are kept for good.
+- **Orders are rate-limited per network address, in the proxy.** In the proxy
+  rather than nginx because the vhost was rewritten by certbot on a box that
+  serves other sites, and this ships with the image. The limiter is in memory
+  only: addresses and times, never beside an install key, gone within the hour.
 - **Crediting is keyed on the operation id**, not the transaction hash: one
   transaction can carry two payments.
 - **The reader starts at the payee's newest payment** the first time an order is
@@ -103,14 +107,41 @@ nothing is refused, so nothing is charged.
   and is written to `pack_uncredited` (payer, asset, amount) so it can be
   refunded without searching the network. That table is as sensitive as
   `pack_purchases`. Delete the row once the refund is sent.
-- **Refund:** send the money back by hand from the payee account to the payer
-  (`SELECT payer, stroops FROM pack_purchases WHERE pubkey = ?`), then
-  `python -m hvym_img_tools.packs zero <pubkey>`. The proxy holds no key.
+- **Refund, by hand, three steps.** The proxy holds no key.
+  1. `docker exec hvym-img-proxy python -m hvym_img_tools.packs show <pubkey>`
+     lists each purchase (amount, paying account, transaction), anything that
+     arrived but was not credited, what has been spent, and the balance left.
+  2. Send the money back from the payee account to the paying account.
+  3. `docker exec hvym-img-proxy python -m hvym_img_tools.packs zero <pubkey>`.
+
+  `show` prints payer accounts: do not paste its output anywhere. The artist
+  gives you their install key (it is shown in Inkternity); nothing else is
+  needed to find their purchases. A fuller workflow is not designed yet.
+
+## Trying it with the real client
+
+`scripts/packs_e2e_server.py` serves the proxy on localhost with packs on,
+payment enforced and RunPod faked, on testnet. It writes the install key the
+app signs with to `<config-dir>/inkternity_dev_keys.json`; that key has no
+account and no funds, which is the point of packs.
+
+- **With the HEAVYMETA app** (default): the proxy accepts Centre's testnet USDC,
+  the dollar the app holds on the practice network. The phone needs some.
+- **With no phone** (`--mint`): it mints a test dollar and a throwaway payer.
+  `--pay "<pay_uri>"` pays a code from that account, standing in for the scan.
+
+Checked 2026-12-23 over real HTTP in `--mint` mode: 402 with the packs hint,
+order, pay, poll to `paid`, a 200 on `/warm`, 4.95 left. In the default mode
+this session checked only startup and the payee's trustline. The heavymeta
+session reports a real-phone run against it the same day: the HEAVYMETA app paid
+5 Circle testnet USDC with the order's memo, the proxy credited it about 20 s
+later, and a wiped and restored Inkternity install read the same balance.
 
 ## Before it is turned on
 
 1. ~~A testnet rehearsal against real Horizon.~~ **Done 2026-12-23:**
-   `uv run python scripts/packs_testnet_rehearsal.py`, 42 checks, all passing.
+   `uv run python scripts/packs_testnet_rehearsal.py`, 42 checks, all passing
+   (run again after the sizes became 1 / 2 / 5 / 10 / 25).
    It pays a real order from a second account and has the proxy find it; covers
    a plain payment and both kinds of path payment (for those, `amount` and the
    asset fields describe what arrived, as the reader assumes); refuses a
@@ -119,4 +150,18 @@ nothing is refused, so nothing is charged.
    to the reader. Still not done: a payment from the real HEAVYMETA app, and
    anything on mainnet.
 2. The Inkternity popup.
-3. Counsel's answers on prepaid value (heavymeta `PACKS.md`).
+3. Counsel's answers on prepaid value (heavymeta `PACKS.md`). **Not answered.
+   Waived by the founder on 2026-12-23**, who chose to go live without them.
+
+## Turning it on
+
+1. Deploy a proxy image that has packs (`0.6.0` or later):
+   `sudo bash update_proxy.sh 0.6.0`.
+2. Add `HVYM_PACKS_ENABLED=true` to `/etc/hvym-img-tools/proxy.env` and run the
+   update script again so the container restarts with it. Packs use the payee,
+   issuer and network x402 already uses; there is nothing else to set.
+3. `curl https://<host>/healthz` shows `"packs": true`.
+4. Buy the smallest pack from your own phone before telling anyone.
+
+To turn it off, remove the line and restart. Balances stay in the database and
+are spendable again when it is turned back on; nothing is spent while off.
