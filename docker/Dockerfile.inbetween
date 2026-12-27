@@ -1,0 +1,131 @@
+# hvym-img-tools ToonCrafter worker -- serves `inbetween` (docs/tools/inbetween.md).
+#
+# Its own image and its own endpoint. ToonCrafter peaks at 13.9 GB of GPU memory
+# in half precision and TRELLIS.2 holds about 16 GB, so the two cannot share a
+# 24 GB worker; and it pins libraries the other images do not carry
+# (pytorch_lightning 1.9, open_clip 2.22, transformers 4.25, xformers).
+#
+# **GPU pools: 24 GB, sm_90 and below** (ADA_24, AMPERE_24; AMPERE_80 also works).
+# torch 2.4.1+cu124 carries no Blackwell (sm_120) kernels.
+#
+# Licensing -- read docs/tools/inbetween.md section 3 before deploying anywhere
+# new. ToonCrafter's code and published weights carry an Apache-2.0 licence file,
+# but the weights descend from Stable Diffusion 2.1 (OpenRAIL++-M) through two
+# models published as research-only.
+FROM python:3.11-slim-bookworm
+
+ARG TORCH_VERSION=2.4.1
+ARG TORCHVISION_VERSION=0.19.1
+ARG XFORMERS_VERSION=0.0.28.post1
+ARG TORCH_INDEX=https://download.pytorch.org/whl/cu124
+# Pinned: a newer upstream commit is a new thing to test (and to re-patch).
+ARG TOONCRAFTER_COMMIT=b0c47ff339c5e5ec45b84d0c6587850f242d41ef
+
+ENV PYTHONUNBUFFERED=1 \
+    PYTHONDONTWRITEBYTECODE=1 \
+    PIP_NO_CACHE_DIR=1 \
+    PIP_RESUME_RETRIES=20 \
+    PIP_RETRIES=10 \
+    PIP_DEFAULT_TIMEOUT=120 \
+    HF_HOME=/opt/hf \
+    TORCH_HOME=/opt/models/torch \
+    HVYM_CACHE_DIR=/cache \
+    HVYM_WORKSPACE_DIR=/tmp/hvym \
+    HVYM_MODELS_DIR=/opt/models \
+    HVYM_TOONCRAFTER_DIR=/opt/tooncrafter \
+    PYTHONPATH=/app
+
+RUN apt-get update && apt-get install -y --no-install-recommends \
+        ca-certificates curl git libglib2.0-0 \
+    && rm -rf /var/lib/apt/lists/*
+
+RUN pip install --upgrade pip && pip install --ignore-installed blinker
+
+# torch first, from the CUDA index, then held by a constraints file. Without the
+# hold, a later `pip install kornia timm` replaced torch 2.4.1 with the newest
+# release (seen on the benchmark pod, 2026-12-27).
+RUN pip install "torch==${TORCH_VERSION}" "torchvision==${TORCHVISION_VERSION}" \
+        "xformers==${XFORMERS_VERSION}" --index-url ${TORCH_INDEX} \
+    && printf 'torch==%s\ntorchvision==%s\nxformers==%s\n' \
+        "${TORCH_VERSION}" "${TORCHVISION_VERSION}" "${XFORMERS_VERSION}" > /opt/constraints.txt
+
+# kornia 0.7.3: newer releases require torch >= 2.5.
+#
+# open_clip 2.22.0 goes in without its own dependency list, with what it imports
+# (regex, ftfy, sentencepiece, timm) named here instead. It pins protobuf < 4,
+# which the runpod SDK's telemetry cannot live with, and pip refuses the pair
+# outright. ToonCrafter never reaches the code that wanted protobuf.
+RUN pip install -c /opt/constraints.txt \
+        "numpy<2" omegaconf einops "pytorch_lightning==1.9.3" \
+        "kornia==0.7.3" timm regex ftfy sentencepiece \
+        "transformers==4.25.1" opencv-python-headless tqdm safetensors \
+        "pillow>=10.1" "trimesh>=4.0" "fast-simplification>=0.1.7" "xatlas>=0.0.9" \
+        "pydantic>=2.6" fastapi "uvicorn[standard]" python-multipart httpx runpod huggingface_hub \
+    && pip install --no-deps "open_clip_torch==2.22.0"
+
+RUN python -c "\
+import torch, torchvision, xformers, numpy; \
+assert torch.__version__.startswith('${TORCH_VERSION}'), torch.__version__; \
+assert '+cu' in torch.__version__, 'CPU torch got in: %s' % torch.__version__; \
+assert torchvision.__version__.startswith('${TORCHVISION_VERSION}'), torchvision.__version__; \
+import open_clip, kornia, pytorch_lightning, omegaconf, einops, safetensors; \
+print('ok: torch', torch.__version__, '| xformers', xformers.__version__, '| numpy', numpy.__version__)"
+
+# --- ToonCrafter code, pinned and patched ----------------------------------
+# The patch: the sampler takes sqrt of a value that is zero on the first step and
+# that rounding makes slightly negative for some step counts, which turns every
+# frame black (docs/benchmark/inbetween/README.md). The worker refuses to load an
+# unpatched checkout. Apache-2.0 asks that changed files say so: HVYM_CHANGES.txt.
+RUN git clone https://github.com/Doubiiu/ToonCrafter.git /opt/tooncrafter \
+    && cd /opt/tooncrafter && git checkout -q ${TOONCRAFTER_COMMIT} \
+    && rm -rf .git assets prompts \
+    && sed -i 's/dir_xt = (1. - a_prev - sigma_t\*\*2).sqrt() \* e_t/dir_xt = (1. - a_prev - sigma_t**2).clamp(min=0).sqrt() * e_t/' \
+        lvdm/models/samplers/ddim.py \
+    && grep -q 'clamp(min=0).sqrt()' lvdm/models/samplers/ddim.py \
+    && test -f LICENSE \
+    && printf '%s\n' \
+        "ToonCrafter at commit ${TOONCRAFTER_COMMIT}, modified by hvym-img-tools:" \
+        "- lvdm/models/samplers/ddim.py: clamp before sqrt in p_sample_ddim (black-frame fix)." \
+        "- assets/ and prompts/ removed." > HVYM_CHANGES.txt
+
+# --- weights, baked in as half-precision safetensors -----------------------
+COPY docker/fetch_tooncrafter.py /tmp/fetch_tooncrafter.py
+RUN --mount=type=secret,id=hf_token,required=false \
+    HF_TOKEN="$(cat /run/secrets/hf_token 2>/dev/null || true)" \
+    python /tmp/fetch_tooncrafter.py /opt/models/tooncrafter/model.fp16.safetensors \
+    && test ! -d /opt/hf
+
+# From here on, never touch the network: a cold worker must not download.
+ENV HF_HUB_OFFLINE=1
+
+# --- app -------------------------------------------------------------------
+WORKDIR /app
+COPY hvym_img_tools /app/hvym_img_tools
+COPY pyproject.toml README.md /app/
+COPY docker/entrypoint.sh /usr/local/bin/entrypoint.sh
+RUN chmod +x /usr/local/bin/entrypoint.sh && mkdir -p /cache /tmp/hvym
+
+# Prove, offline and without a GPU, that the baked weights fit the architecture
+# exactly (strict load) and that the patched sampler is the one in use.
+RUN python -c "\
+from hvym_img_tools.tools.inbetween import tooncrafter; \
+m = tooncrafter.build_model(); \
+n = sum(p.numel() for p in m.parameters()); \
+assert n > 2_600_000_000, n; \
+print('ok: ToonCrafter builds and loads offline,', round(n / 1e6, 1), 'M parameters')"
+
+RUN python -c "\
+from hvym_img_tools.core import registry; registry.discover(); \
+assert 'inbetween' in registry.names(), registry.names(); \
+from hvym_img_tools.tools.inbetween.tool import InbetweenTool, TOONCRAFTER; \
+assert InbetweenTool().models_needed() == [TOONCRAFTER]; \
+import hvym_img_tools.serverless; \
+print('ok: tools ->', registry.names())"
+
+EXPOSE 8000
+ENTRYPOINT ["/usr/local/bin/entrypoint.sh"]
+CMD ["serverless"]
+
+LABEL org.opencontainers.image.source="https://github.com/inviti8/hvym-img-tools" \
+      org.opencontainers.image.description="hvym-img-tools ToonCrafter worker - inbetween (draft frames between two key poses)" \
+      org.opencontainers.image.licenses="MIT AND Apache-2.0"
