@@ -121,7 +121,7 @@ The build says nothing, so getting this wrong looks like a working deploy.
 |---|---|---|---|
 | `hvym-img-mesh` (**mesh + reangle**) | torch 2.6.0/cu124, max **sm_90**, **24 GB minimum** (18.4 GB peak) | `ADA_24`, `AMPERE_24`, `AMPERE_80` | 4090 yes; A100 placement only |
 | `hvym-img-tts` (**tts**) | torch 2.6.0/cu124, max **sm_90** | `ADA_24`, `AMPERE_24`, `AMPERE_16` | not yet deployed (docs/tools/tts.md §5) |
-| `hvym-img-inbetween` (**inbetween**) | torch 2.4.1/cu124, max **sm_90**, 13.9 GB peak | `ADA_24`, `AMPERE_24` | 4090 yes, on a pod with the image's recipe; the image itself not yet deployed (docs/tools/inbetween.md §5) |
+| `hvym-img-inbetween` (**inbetween**) | torch 2.4.1/cu124, max **sm_90**, 13.9 GB peak | `ADA_24`, `AMPERE_24` | **yes** — endpoint `w0lp4vtz6gta0j`, cold 46–53 s, warm 11 s (docs/tools/inbetween.md §5) |
 | `hvym-img-tools` (reangle on TripoSR) | `8.0;8.6;8.9;9.0;12.0+PTX` (torch 2.8/cu128) | `ADA_24`, `AMPERE_24`, `ADA_32_PRO`, `AMPERE_80`, `BLACKWELL_96`, `HOPPER_141` | **yes** — a job pinned to `ADA_32_PRO` ran on an RTX 5090 (sm_120), 45.5 s, HTTP 200 |
 
 **Never give the mesh endpoint a Blackwell pool** (`ADA_32_PRO`, `BLACKWELL_96`,

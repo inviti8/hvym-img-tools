@@ -85,7 +85,7 @@ above is for a server you run yourself.
 | [`docs/tools/reangle.md`](docs/tools/reangle.md) | the reference tool |
 | [`docs/tools/tts.md`](docs/tools/tts.md) | **live** — a line of dialog spoken by Chatterbox (voice cloning, 23 languages), for Keyternity |
 | [`docs/tools/mesh.md`](docs/tools/mesh.md) | **live** on TRELLIS.2 with `detail` levels — sketch → 3D reference to draw over |
-| [`docs/tools/inbetween.md`](docs/tools/inbetween.md) | built, not yet deployed — draft in-between frames from two key poses (ToonCrafter). **Licence question open, see its §3** |
+| [`docs/tools/inbetween.md`](docs/tools/inbetween.md) | endpoint up, not yet routed by the proxy — draft in-between frames from two key poses (ToonCrafter). **Licence question open, see its §3** |
 | [`docs/tools/hallucinate.md`](docs/tools/hallucinate.md) | superseded by `mesh.md`; kept as the record of why generative texturing was rejected |
 
 Reangle's authoritative pipeline spec lives in the client repo:

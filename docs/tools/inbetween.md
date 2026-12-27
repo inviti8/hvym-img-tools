@@ -1,7 +1,8 @@
 # inbetween — draft frames between two key poses
 
-**Status (2026-12-27): built and verified on a rented RTX 4090 through the real
-worker handler. Image not yet built, no endpoint yet.** Tool #4. First client:
+**Status (2026-12-27): image `ghcr.io/inviti8/hvym-img-inbetween:0.1.0-rc1` built,
+serverless endpoint `w0lp4vtz6gta0j` (`hvym-img-inbetween`, EU-RO-1) created and
+measured. Not yet routed by the proxy, so not yet reachable by clients.** Tool #4. First client:
 Inkternity's flip-book layer groups (`../infinipaint/docs/design/AI_INBETWEEN.md`).
 
 The artist draws two key poses; the tool returns draft in-betweens to draw over.
@@ -141,9 +142,23 @@ Strips from the run are in [`../benchmark/inbetween/tool_verify/`](../benchmark/
 Cost at the 4090 serverless rate recorded in `docs/BENCHMARK.md` ($0.000306/s, not
 re-checked): about **$0.003 per request** warm.
 
-**Not measured:** cold start of the built image on a serverless worker (image pull
-plus the 37 s load); any GPU other than the 4090; behaviour on a 16 GB card (the
-13.9 GB peak suggests it would fit, untested).
+### The deployed endpoint (2026-12-27, image `0.1.0-rc1`, direct to RunPod)
+
+| Request | Queue delay | Work | End to end |
+|---|---|---|---|
+| Very first, on a worker that had to pull the image | 208 s | 11.2 s | 225 s |
+| Warm | 1.3 s | 10.9 s | about 12 s |
+| Repeat of the same request | 0.1 s | 0.6 s | about 1 s |
+| Cold, worker asleep (two runs, two different workers) | 46 s, 53 s | 11.3 s | 57–65 s |
+
+So a cold start costs **46–53 s** before the 11 s of work. One request sent 75 s
+after the last still found the worker up (1.4 s delay), so "asleep" does not begin
+exactly at the 10 s idle timeout. End-to-end figures here exclude the 5 s polling
+interval of the test client; the proxy adds its own small overhead, unmeasured.
+
+**Not measured:** through the proxy; any GPU other than the 4090 class RunPod
+assigned; behaviour on a 16 GB card (the 13.9 GB peak suggests it would fit,
+untested); two requests at once (workers max is 1, so the second queues).
 
 ## 6. Deploying
 
